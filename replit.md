@@ -66,3 +66,8 @@ Protocol4 Compliance is a multi-tenant SaaS web app for dental offices providing
 - Improved session security: `secure` cookies in production, requires SESSION_SECRET env var
 - Removed auto db:push from server startup to prevent slow/blocking restarts
 - Login/signup API now returns orgName in response for immediate sidebar display
+- Added role-based dashboard: admins see org-wide metrics, staff see personal training view
+- Added staff management: edit dialog, reactivate users, Zod validation with privilege escalation prevention
+- Added assign training by job role: POST /api/assignments/by-role endpoint + UI dialog
+- Added password reset: admin can reset staff passwords, users can change their own password
+- Added Settings page (/app/settings) with self-service password change

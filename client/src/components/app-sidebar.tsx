@@ -12,6 +12,7 @@ import {
   LogOut,
   Moon,
   Sun,
+  Settings,
 } from "lucide-react";
 import {
   Sidebar,
@@ -47,7 +48,8 @@ const complianceNav = [
 ];
 
 const settingsNav = [
-  { title: "Billing", url: "/app/billing", icon: CreditCard, testId: "link-billing" },
+  { title: "Settings", url: "/app/settings", icon: Settings, testId: "link-settings" },
+  { title: "Billing", url: "/app/billing", icon: CreditCard, testId: "link-billing", ownerOnly: true },
 ];
 
 export function AppSidebar() {
@@ -136,12 +138,13 @@ export function AppSidebar() {
           </SidebarGroup>
         )}
 
-        {user?.role === "OWNER" && (
-          <SidebarGroup>
-            <SidebarGroupLabel>Settings</SidebarGroupLabel>
-            <SidebarGroupContent>
-              <SidebarMenu>
-                {settingsNav.map((item) => (
+        <SidebarGroup>
+          <SidebarGroupLabel>Settings</SidebarGroupLabel>
+          <SidebarGroupContent>
+            <SidebarMenu>
+              {settingsNav.map((item) => {
+                if ((item as any).ownerOnly && user?.role !== "OWNER") return null;
+                return (
                   <SidebarMenuItem key={item.title}>
                     <SidebarMenuButton asChild isActive={isActive(item.url)}>
                       <Link href={item.url} data-testid={item.testId}>
@@ -150,11 +153,11 @@ export function AppSidebar() {
                       </Link>
                     </SidebarMenuButton>
                   </SidebarMenuItem>
-                ))}
-              </SidebarMenu>
-            </SidebarGroupContent>
-          </SidebarGroup>
-        )}
+                );
+              })}
+            </SidebarMenu>
+          </SidebarGroupContent>
+        </SidebarGroup>
       </SidebarContent>
       <SidebarFooter className="p-3">
         <div className="flex items-center gap-2 rounded-md p-2">

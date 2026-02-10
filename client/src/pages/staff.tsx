@@ -15,12 +15,14 @@ import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Separator } from "@/components/ui/separator";
-import { Users, UserPlus, Loader2, UserX, UserCheck, Pencil } from "lucide-react";
+import { Users, UserPlus, Loader2, UserX, UserCheck, Pencil, KeyRound } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest } from "@/lib/queryClient";
+import { resetPasswordSchema } from "@shared/schema";
 import type { User } from "@shared/schema";
 
 type InviteForm = z.infer<typeof inviteStaffSchema>;
+type ResetPasswordForm = z.infer<typeof resetPasswordSchema>;
 
 const editUserSchema = z.object({
   name: z.string().min(1, "Name is required"),
@@ -37,7 +39,9 @@ export default function StaffPage() {
   const queryClient = useQueryClient();
   const [addOpen, setAddOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
+  const [resetOpen, setResetOpen] = useState(false);
   const [editingUser, setEditingUser] = useState<User | null>(null);
+  const [resetUser, setResetUser] = useState<User | null>(null);
   const [filter, setFilter] = useState<string>("all");
 
   const { data: staff, isLoading } = useQuery<User[]>({ queryKey: ["/api/staff"] });
@@ -113,6 +117,32 @@ export default function StaffPage() {
       toast({ title: "Staff member reactivated" });
     },
   });
+
+  const resetForm = useForm<ResetPasswordForm>({
+    resolver: zodResolver(resetPasswordSchema),
+    defaultValues: { newPassword: "" },
+  });
+
+  const resetPasswordMutation = useMutation({
+    mutationFn: async (data: ResetPasswordForm) => {
+      await apiRequest("POST", `/api/staff/${resetUser!.id}/reset-password`, data);
+    },
+    onSuccess: () => {
+      setResetOpen(false);
+      setResetUser(null);
+      resetForm.reset();
+      toast({ title: "Password reset successfully" });
+    },
+    onError: (err: any) => {
+      toast({ variant: "destructive", title: "Reset failed", description: err.message });
+    },
+  });
+
+  const openReset = (member: User) => {
+    setResetUser(member);
+    setResetOpen(true);
+    resetForm.reset({ newPassword: "" });
+  };
 
   const filteredStaff = staff?.filter((s) => {
     if (filter === "all") return true;
@@ -284,6 +314,14 @@ export default function StaffPage() {
                       >
                         <Pencil className="h-4 w-4" />
                       </Button>
+                      <Button
+                        size="icon"
+                        variant="ghost"
+                        onClick={() => openReset(member)}
+                        data-testid={`button-reset-password-${member.id}`}
+                      >
+                        <KeyRound className="h-4 w-4" />
+                      </Button>
                       {member.isActive ? (
                         <Button
                           size="icon"
@@ -401,6 +439,49 @@ export default function StaffPage() {
                   <Button type="submit" className="w-full" disabled={editMutation.isPending} data-testid="button-submit-edit">
                     {editMutation.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
                     Save Changes
+                  </Button>
+                </form>
+              </Form>
+            </>
+          )}
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={resetOpen} onOpenChange={(open) => { setResetOpen(open); if (!open) setResetUser(null); }}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Reset Password</DialogTitle>
+            <DialogDescription>Set a new temporary password for {resetUser?.name}.</DialogDescription>
+          </DialogHeader>
+          {resetUser && (
+            <>
+              <div className="flex items-center gap-3 pb-2">
+                <Avatar className="h-10 w-10">
+                  <AvatarFallback className="bg-primary/10 text-primary">
+                    {resetUser.name.split(" ").map((n) => n[0]).join("").toUpperCase().slice(0, 2)}
+                  </AvatarFallback>
+                </Avatar>
+                <div>
+                  <p className="font-medium">{resetUser.name}</p>
+                  <p className="text-xs text-muted-foreground">{resetUser.email}</p>
+                </div>
+              </div>
+              <Separator />
+              <Form {...resetForm}>
+                <form onSubmit={resetForm.handleSubmit((v) => resetPasswordMutation.mutate(v))} className="space-y-4 pt-2">
+                  <FormField control={resetForm.control} name="newPassword" render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>New Password</FormLabel>
+                      <FormControl><Input type="password" {...field} data-testid="input-reset-password" /></FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )} />
+                  <p className="text-xs text-muted-foreground">
+                    The staff member will need to use this new password to log in. Consider sharing it securely and asking them to change it afterward.
+                  </p>
+                  <Button type="submit" className="w-full" disabled={resetPasswordMutation.isPending} data-testid="button-submit-reset">
+                    {resetPasswordMutation.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                    Reset Password
                   </Button>
                 </form>
               </Form>

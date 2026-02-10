@@ -4,7 +4,7 @@ import session from "express-session";
 import bcrypt from "bcryptjs";
 import { storage } from "./storage";
 import { seedDatabase } from "./seed";
-import { loginSchema, signupSchema, inviteStaffSchema, assignTrainingSchema } from "@shared/schema";
+import { loginSchema, signupSchema, inviteStaffSchema, assignTrainingSchema, assignByRoleSchema, changePasswordSchema, resetPasswordSchema } from "@shared/schema";
 import { z } from "zod";
 import connectPgSimple from "connect-pg-simple";
 import { pool } from "./db";
@@ -152,6 +152,31 @@ export async function registerRoutes(
     });
   });
 
+  app.post("/api/auth/change-password", requireAuth, async (req, res) => {
+    try {
+      const data = changePasswordSchema.parse(req.body);
+      const user = await storage.getUser(req.session.userId!);
+      if (!user) return res.status(401).json({ message: "Not authenticated" });
+
+      const valid = await bcrypt.compare(data.currentPassword, user.passwordHash);
+      if (!valid) return res.status(400).json({ message: "Current password is incorrect" });
+
+      const passwordHash = await bcrypt.hash(data.newPassword, 10);
+      await storage.updateUser(user.id, { passwordHash } as any);
+
+      await storage.createAuditEvent({
+        orgId: req.session.orgId!,
+        actorUserId: req.session.userId!,
+        type: "PASSWORD_CHANGED",
+        metadata: { name: user.name },
+      });
+
+      res.json({ ok: true });
+    } catch (err: any) {
+      res.status(400).json({ message: err.message });
+    }
+  });
+
   // Organization routes
   app.get("/api/org", requireAuth, async (req, res) => {
     const org = await storage.getOrganization(req.session.orgId!);
@@ -240,6 +265,30 @@ export async function registerRoutes(
 
     const { passwordHash, ...safeUser } = updated;
     res.json(safeUser);
+  });
+
+  app.post("/api/staff/:id/reset-password", requireRole("OWNER", "OFFICE_ADMIN"), async (req, res) => {
+    try {
+      const data = resetPasswordSchema.parse(req.body);
+      const user = await storage.getUser(req.params.id);
+      if (!user || user.orgId !== req.session.orgId) {
+        return res.status(404).json({ message: "User not found" });
+      }
+
+      const passwordHash = await bcrypt.hash(data.newPassword, 10);
+      await storage.updateUser(req.params.id, { passwordHash } as any);
+
+      await storage.createAuditEvent({
+        orgId: req.session.orgId!,
+        actorUserId: req.session.userId!,
+        type: "PASSWORD_RESET",
+        metadata: { name: user.name, email: user.email },
+      });
+
+      res.json({ ok: true });
+    } catch (err: any) {
+      res.status(400).json({ message: err.message });
+    }
   });
 
   app.patch("/api/staff/:id/reactivate", requireRole("OWNER", "OFFICE_ADMIN"), async (req, res) => {
@@ -384,6 +433,53 @@ export async function registerRoutes(
       });
 
       res.json(created);
+    } catch (err: any) {
+      res.status(400).json({ message: err.message });
+    }
+  });
+
+  app.post("/api/assignments/by-role", requireRole("OWNER", "OFFICE_ADMIN", "COMPLIANCE_OFFICER"), async (req, res) => {
+    try {
+      const data = assignByRoleSchema.parse(req.body);
+      const staff = await storage.getUsersByOrg(req.session.orgId!);
+      const targetUsers = staff.filter((s) => s.isActive && s.jobFunction === data.jobFunction);
+
+      if (targetUsers.length === 0) {
+        return res.status(400).json({ message: `No active staff with job function "${data.jobFunction}"` });
+      }
+
+      const created = [];
+      let skipped = 0;
+
+      for (const user of targetUsers) {
+        const existing = await storage.getAssignmentByUserAndModule(user.id, data.moduleTemplateId);
+        if (existing && existing.status === "COMPLETED") { skipped++; continue; }
+        if (existing) {
+          await storage.updateAssignment(existing.id, {
+            dueDate: data.dueDate ? new Date(data.dueDate) : undefined,
+          });
+          continue;
+        }
+
+        const assignment = await storage.createAssignment({
+          orgId: req.session.orgId!,
+          userId: user.id,
+          moduleTemplateId: data.moduleTemplateId,
+          dueDate: data.dueDate ? new Date(data.dueDate) : null,
+          status: "NOT_STARTED",
+        });
+        created.push(assignment);
+      }
+
+      const mod = await storage.getModule(data.moduleTemplateId);
+      await storage.createAuditEvent({
+        orgId: req.session.orgId!,
+        actorUserId: req.session.userId!,
+        type: "ASSIGNMENT_BY_ROLE",
+        metadata: { module: mod?.title, jobFunction: data.jobFunction, assigned: created.length, skipped },
+      });
+
+      res.json({ assigned: created.length, skipped, total: targetUsers.length });
     } catch (err: any) {
       res.status(400).json({ message: err.message });
     }
