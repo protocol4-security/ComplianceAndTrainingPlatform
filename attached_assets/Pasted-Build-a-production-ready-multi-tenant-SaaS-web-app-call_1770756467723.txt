@@ -1,0 +1,146 @@
+Build a production-ready multi-tenant SaaS web app called “Protocol4 Compliance” for small dental offices. The app provides HIPAA + OSHA training, quizzes, certificates, compliance recordkeeping, audit exports, reminders, and an audit-risk dashboard.
+
+TECH STACK
+- Next.js 14 (App Router) + TypeScript
+- TailwindCSS + shadcn/ui
+- Prisma ORM
+- PostgreSQL
+- Auth.js (NextAuth) with Email+Password AND Magic Link
+- Multi-tenant by “Organization” (dental office). Every record is scoped to an orgId.
+- File storage: local filesystem in dev; implement an abstraction that can later swap to S3.
+- PDF generation for certificates: use a server-side PDF library.
+- Use Zod for validation, React Hook Form for forms.
+- Provide seed data for demo org + demo users + modules + quizzes.
+
+CORE ROLES & ACCESS CONTROL
+- Roles: OWNER, OFFICE_ADMIN, COMPLIANCE_OFFICER, STAFF
+- RBAC rules:
+  - OWNER: full access incl billing page (stub)
+  - OFFICE_ADMIN: manage staff, assign training, view dashboards, export audit pack
+  - COMPLIANCE_OFFICER: view dashboards, manage training content assignments, run reports, export audit pack
+  - STAFF: complete assigned training and quizzes, download their certificates, view their status
+- Implement middleware to enforce RBAC on routes and API endpoints.
+
+KEY PRODUCT REQUIREMENTS
+1) ONBOARDING
+- Landing page with clear positioning.
+- Signup creates an Organization and first user as OWNER.
+- Organization Profile page: practice name, address, primary contact, calendar year, and “Compliance Officer” selection.
+
+2) STAFF ENROLLMENT
+- Admins can invite staff by email, set role and job function (Dentist, Hygienist, Assistant, Front Desk, Office Manager).
+- Staff accept invitation and set password.
+- Termination: deactivate user, retain records (do not delete).
+- Maintain hire date and termination date.
+
+3) TRAINING CONTENT (HIPAA + OSHA)
+- Training Catalog page with two tracks: HIPAA and OSHA.
+- Each “Module” has: title, track, version, estimated duration, content blocks (markdown + optional video URL), and knowledge checkpoints.
+- Provide sample modules (seed) for:
+  HIPAA: Privacy Rule, Security Rule, Breach Notification, Minimum Necessary, Patient Rights
+  OSHA: Bloodborne Pathogens, Hazard Communication, PPE, Exposure Control Plan
+- Modules are global templates, but assignments are per org.
+
+4) ASSIGNMENTS & DEADLINES
+- Admin assigns modules to staff individually or by role/job function.
+- Set due date rules:
+  - New hire training due 30 days from hire date
+  - Annual refresher due every 12 months from last completion
+- Create an Assignment model to track status: NOT_STARTED, IN_PROGRESS, COMPLETED, OVERDUE.
+
+5) QUIZZES & TESTING
+- Each module has a Quiz: 5–10 questions (multiple choice).
+- Randomize question order per attempt.
+- Passing threshold 80%.
+- If failed, allow retake with attempt tracking.
+- Store attempts, answers, score, pass/fail, timestamps.
+
+6) CERTIFICATES
+- On module completion (passed quiz), generate a certificate PDF:
+  - Staff name, organization name, module title, module version, completion date, certificate ID.
+- Certificates are immutable once generated.
+- Staff can download their certificate.
+- Admins can download any staff certificates.
+
+7) COMPLIANCE RECORDKEEPING (SYSTEM OF RECORD)
+- Office-wide Records page:
+  - Training logs for each staff member: module, completion date, score, certificate link
+  - Retain records 6+ years (just ensure data is never hard-deleted; include retention note)
+- Audit Log:
+  - Log important events: login, certificate generated, exports, role changes, staff invited/deactivated, assignment created/changed.
+  - Show searchable audit log to admins.
+
+8) DASHBOARD: COMPLIANCE STATUS & RISK SCORE
+- Org dashboard shows:
+  - Overall compliance status: COMPLIANT / AT_RISK / NON_COMPLIANT based on overdue/missing requirements
+  - Audit Risk Score 0–100 computed from:
+    - % staff overdue (high weight)
+    - % staff missing annual refresher (medium)
+    - missing Compliance Officer (medium)
+    - high-risk roles missing HIPAA Security Rule module (high)
+- Show red/yellow/green indicator and plain-English explanation bullets.
+
+9) COMPLIANCE CALENDAR & REMINDERS
+- Reminders system:
+  - Daily job (server action/cron-like mock) that checks assignments due in 7 days and overdue.
+  - Send email (in dev, log to console) to staff and escalation email to admins if overdue > 14 days.
+- Provide a simple “Reminders” admin page listing upcoming and overdue items.
+
+10) AUDIT EXPORT (“AUDIT PACK”)
+- One-click export generates a ZIP containing:
+  - Compliance summary PDF (org status, score, missing items)
+  - CSV of training completions
+  - All certificates PDFs for selected date range (default current calendar year)
+  - Audit log CSV
+- Store export history (who exported, when, parameters).
+- For dev, generate ZIP server-side and provide download link.
+
+11) BILLING (STUB)
+- Billing page UI only: plan name, staff count, price.
+- No real payment integration yet, but structure code so Stripe can be added later.
+
+PAGES / ROUTES
+Public:
+- / (marketing landing)
+- /login, /signup
+App (protected):
+- /app (dashboard)
+- /app/org (org profile)
+- /app/staff (staff list + invite)
+- /app/training (catalog + assignments)
+- /app/training/[moduleId] (module content + quiz)
+- /app/records (logs + certificates)
+- /app/audit-log
+- /app/reminders
+- /app/exports (audit pack exports)
+- /app/billing (stub)
+
+DATA MODELS (Prisma)
+- Organization { id, name, address, calendarYearStartMonth, complianceOfficerUserId?, createdAt }
+- User { id, orgId, email, name, role, jobFunction, hireDate, terminationDate?, isActive, passwordHash, createdAt }
+- ModuleTemplate { id, track(HIPAA|OSHA), title, version, estMinutes, contentMarkdown, videoUrl?, createdAt }
+- QuizQuestion { id, moduleTemplateId, prompt, options(json), correctIndex, explanation? }
+- Assignment { id, orgId, userId, moduleTemplateId, dueDate, status, createdAt, updatedAt }
+- QuizAttempt { id, assignmentId, userId, startedAt, completedAt?, score, passed, answers(json) }
+- Certificate { id, orgId, userId, moduleTemplateId, assignmentId, certificateNumber, pdfPath, issuedAt }
+- AuditEvent { id, orgId, actorUserId?, type, metadata(json), ip?, userAgent?, createdAt }
+- ExportJob { id, orgId, requestedByUserId, dateFrom, dateTo, status, zipPath?, createdAt }
+
+UI/UX
+- Clean shadcn UI with sidebar navigation.
+- Dashboard widgets for compliance status, risk score, overdue counts, completion percentage.
+- Table views with filtering (by role, job function, status).
+- Empty states and helpful tooltips.
+- Use server actions for mutations where appropriate.
+
+SECURITY
+- Enforce org scoping everywhere.
+- Prevent IDOR by verifying orgId matches session orgId.
+- Use CSRF protection from Auth.js defaults.
+- Hash passwords securely.
+- Add basic rate limiting middleware for login and exports.
+- Add content security considerations (sanitize markdown render).
+
+DELIVERABLE
+- Generate the complete codebase with working pages, Prisma schema + migrations, seeded demo data, and instructions to run locally.
+- Include a README with setup steps: env vars, database setup, prisma migrate, seed, run dev.
