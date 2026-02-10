@@ -609,63 +609,95 @@ export async function registerRoutes(
     const riskFactors: string[] = [];
 
     if (isAdmin) {
-      const incompleteRate = total > 0 ? ((total - completed.length) / total) * 100 : 0;
-      if (total > 0 && incompleteRate > 0) {
-        riskScore += Math.min(Math.round(incompleteRate * 0.5), 50);
-        if (completionPercentage < 100) {
-          riskFactors.push(`Training completion rate is ${completionPercentage}% (${completed.length}/${total} assignments)`);
-        }
+      const staffComplianceDetails: { name: string; completion: number; overdue: number }[] = [];
+      for (const member of activeStaff) {
+        const memberAssignments = allOrgAssignments.filter((a) => a.userId === member.id);
+        const memberCompleted = memberAssignments.filter((a) => a.status === "COMPLETED").length;
+        const memberOverdue = memberAssignments.filter((a) => a.status === "OVERDUE").length;
+        const memberCompletion = memberAssignments.length > 0 ? Math.round((memberCompleted / memberAssignments.length) * 100) : -1;
+        staffComplianceDetails.push({ name: member.name, completion: memberCompletion, overdue: memberOverdue });
+      }
+
+      const staffWithTraining = staffComplianceDetails.filter((s) => s.completion >= 0);
+      const staffFullyCompliant = staffWithTraining.filter((s) => s.completion === 100 && s.overdue === 0);
+      const staffNoTraining = staffComplianceDetails.filter((s) => s.completion === -1);
+
+      const practiceCompletion = total > 0 ? completionPercentage : 0;
+
+      if (total === 0 || practiceCompletion === 0) {
+        riskScore = 90;
+      } else if (practiceCompletion < 70) {
+        riskScore = 60 + Math.round((70 - practiceCompletion) * 0.4);
+      } else if (practiceCompletion < 90) {
+        riskScore = 25 + Math.round((90 - practiceCompletion) * 1.5);
+      } else if (practiceCompletion < 100) {
+        riskScore = 5 + Math.round((100 - practiceCompletion) * 1.5);
+      } else {
+        riskScore = 0;
       }
 
       if (overdue.length > 0) {
-        const overdueWeight = Math.min(overdue.length * 5, 25);
-        riskScore += overdueWeight;
+        riskScore += Math.min(overdue.length * 3, 10);
+      }
+
+      riskScore = Math.min(riskScore, 100);
+
+      if (total === 0) {
+        riskFactors.push("No training has been assigned to any staff");
+      } else if (practiceCompletion < 100) {
+        riskFactors.push(`Practice-wide training completion is ${practiceCompletion}% (${completed.length} of ${total} assignments)`);
+      }
+
+      if (overdue.length > 0) {
         riskFactors.push(`${overdue.length} training assignment(s) are overdue`);
       }
 
-      const staffWithoutAssignments = activeStaff.filter(
-        (s) => !allOrgAssignments.some((a) => a.userId === s.id)
-      );
-      if (staffWithoutAssignments.length > 0) {
-        riskScore += Math.min(staffWithoutAssignments.length * 3, 15);
-        riskFactors.push(`${staffWithoutAssignments.length} staff member(s) have no training assignments`);
+      if (staffNoTraining.length > 0) {
+        riskFactors.push(`${staffNoTraining.length} staff member(s) have no training assigned`);
+      }
+
+      const staffBehind = staffWithTraining.filter((s) => s.completion < 70);
+      if (staffBehind.length > 0) {
+        riskFactors.push(`${staffBehind.length} staff member(s) have completed less than 70% of their training`);
       }
 
       if (!org?.complianceOfficerUserId) {
-        riskScore += 10;
         riskFactors.push("No Compliance Officer designated for the practice");
       }
     } else {
-      const incompleteRate = total > 0 ? ((total - completed.length) / total) * 100 : 0;
-      if (total > 0 && incompleteRate > 0) {
-        riskScore += Math.min(Math.round(incompleteRate * 0.6), 60);
-        if (completionPercentage < 100) {
-          riskFactors.push(`You have completed ${completed.length} of ${total} assigned training(s)`);
-        }
+      if (total === 0) {
+        riskScore = 30;
+      } else if (completionPercentage < 70) {
+        riskScore = 60 + Math.round((70 - completionPercentage) * 0.5);
+      } else if (completionPercentage < 90) {
+        riskScore = 25 + Math.round((90 - completionPercentage) * 1.5);
+      } else if (completionPercentage < 100) {
+        riskScore = 5 + Math.round((100 - completionPercentage) * 1.5);
+      } else {
+        riskScore = 0;
       }
 
       if (overdue.length > 0) {
-        riskScore += Math.min(overdue.length * 10, 40);
+        riskScore += Math.min(overdue.length * 10, 30);
         riskFactors.push(`You have ${overdue.length} overdue training assignment(s)`);
+      }
+
+      riskScore = Math.min(riskScore, 100);
+
+      if (total === 0) {
+        riskFactors.push("You have no training assignments yet");
+      } else if (completionPercentage < 100) {
+        riskFactors.push(`You have completed ${completed.length} of ${total} assigned training(s)`);
       }
     }
 
-    riskScore = Math.min(Math.round(riskScore), 100);
-
     let complianceStatus: "COMPLIANT" | "AT_RISK" | "NON_COMPLIANT" = "COMPLIANT";
-    if (total === 0) {
-      complianceStatus = "AT_RISK";
-      if (isAdmin && activeStaff.length > 0) {
-        riskFactors.push("No training has been assigned yet");
-      } else if (!isAdmin) {
-        riskFactors.push("You have no training assignments yet");
-      }
-    } else if (completionPercentage === 100 && overdue.length === 0) {
+    if (completionPercentage >= 90 && overdue.length === 0 && total > 0) {
       complianceStatus = "COMPLIANT";
-    } else if (riskScore > 50) {
-      complianceStatus = "NON_COMPLIANT";
-    } else if (riskScore > 20) {
+    } else if (completionPercentage >= 70 && total > 0) {
       complianceStatus = "AT_RISK";
+    } else {
+      complianceStatus = "NON_COMPLIANT";
     }
 
     const auditLog = await storage.getAuditEventsByOrg(orgId);
