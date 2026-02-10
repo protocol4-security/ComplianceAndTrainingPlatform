@@ -1,16 +1,85 @@
-import { Switch, Route } from "wouter";
+import { Switch, Route, Redirect } from "wouter";
 import { queryClient } from "./lib/queryClient";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
+import { AppSidebar } from "@/components/app-sidebar";
+import { AuthProvider, useAuth } from "@/lib/auth";
+import { ThemeProvider } from "@/lib/theme";
+import { Skeleton } from "@/components/ui/skeleton";
+
+import LandingPage from "@/pages/landing";
+import LoginPage from "@/pages/login";
+import SignupPage from "@/pages/signup";
+import DashboardPage from "@/pages/dashboard";
+import OrgProfilePage from "@/pages/org-profile";
+import StaffPage from "@/pages/staff";
+import TrainingPage from "@/pages/training";
+import ModuleDetailPage from "@/pages/module-detail";
+import RecordsPage from "@/pages/records";
+import AuditLogPage from "@/pages/audit-log";
+import RemindersPage from "@/pages/reminders";
+import ExportsPage from "@/pages/exports";
+import BillingPage from "@/pages/billing";
 import NotFound from "@/pages/not-found";
+
+function ProtectedRoute({ component: Component }: { component: React.ComponentType<any> }) {
+  const { user, isLoading } = useAuth();
+
+  if (isLoading) {
+    return (
+      <div className="flex h-screen items-center justify-center">
+        <div className="space-y-4 text-center">
+          <Skeleton className="mx-auto h-12 w-12 rounded-md" />
+          <Skeleton className="mx-auto h-4 w-32" />
+        </div>
+      </div>
+    );
+  }
+
+  if (!user) {
+    return <Redirect to="/login" />;
+  }
+
+  const style = {
+    "--sidebar-width": "16rem",
+    "--sidebar-width-icon": "3rem",
+  };
+
+  return (
+    <SidebarProvider style={style as React.CSSProperties}>
+      <div className="flex h-screen w-full">
+        <AppSidebar />
+        <div className="flex flex-1 flex-col overflow-hidden">
+          <header className="flex h-14 items-center gap-2 border-b px-4">
+            <SidebarTrigger data-testid="button-sidebar-toggle" />
+          </header>
+          <main className="flex-1 overflow-y-auto">
+            <Component />
+          </main>
+        </div>
+      </div>
+    </SidebarProvider>
+  );
+}
 
 function Router() {
   return (
     <Switch>
-      {/* Add pages below */}
-      {/* <Route path="/" component={Home}/> */}
-      {/* Fallback to 404 */}
+      <Route path="/" component={LandingPage} />
+      <Route path="/login" component={LoginPage} />
+      <Route path="/signup" component={SignupPage} />
+      <Route path="/app">{() => <ProtectedRoute component={DashboardPage} />}</Route>
+      <Route path="/app/org">{() => <ProtectedRoute component={OrgProfilePage} />}</Route>
+      <Route path="/app/staff">{() => <ProtectedRoute component={StaffPage} />}</Route>
+      <Route path="/app/training">{() => <ProtectedRoute component={TrainingPage} />}</Route>
+      <Route path="/app/training/:moduleId">{() => <ProtectedRoute component={ModuleDetailPage} />}</Route>
+      <Route path="/app/records">{() => <ProtectedRoute component={RecordsPage} />}</Route>
+      <Route path="/app/audit-log">{() => <ProtectedRoute component={AuditLogPage} />}</Route>
+      <Route path="/app/reminders">{() => <ProtectedRoute component={RemindersPage} />}</Route>
+      <Route path="/app/exports">{() => <ProtectedRoute component={ExportsPage} />}</Route>
+      <Route path="/app/billing">{() => <ProtectedRoute component={BillingPage} />}</Route>
       <Route component={NotFound} />
     </Switch>
   );
@@ -19,10 +88,14 @@ function Router() {
 function App() {
   return (
     <QueryClientProvider client={queryClient}>
-      <TooltipProvider>
-        <Toaster />
-        <Router />
-      </TooltipProvider>
+      <ThemeProvider>
+        <AuthProvider>
+          <TooltipProvider>
+            <Toaster />
+            <Router />
+          </TooltipProvider>
+        </AuthProvider>
+      </ThemeProvider>
     </QueryClientProvider>
   );
 }

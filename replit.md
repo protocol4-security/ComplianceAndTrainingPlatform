@@ -1,0 +1,68 @@
+# Protocol4 Compliance
+
+## Overview
+Protocol4 Compliance is a multi-tenant SaaS web app for dental offices providing HIPAA + OSHA training, quizzes, certificates, compliance recordkeeping, audit exports, reminders, and an audit-risk dashboard.
+
+## Tech Stack
+- **Frontend**: React 18 + TypeScript + Vite + TailwindCSS + shadcn/ui
+- **Backend**: Express.js + TypeScript
+- **Database**: PostgreSQL with Drizzle ORM
+- **Auth**: Session-based with bcrypt password hashing, secure cookies in production
+- **Routing**: wouter v3 (frontend, flat routing), Express (backend)
+- **State**: TanStack React Query
+
+## Architecture
+- `client/` - React frontend (Vite)
+- `server/` - Express backend
+- `shared/` - Shared types and schemas (Drizzle + Zod)
+- Frontend binds to port 5000 via Vite dev server proxy
+- Flat routing pattern: each `/app/*` route is a separate `<Route>` wrapped in `ProtectedRoute`
+- Auth uses `setQueryData` after login/signup for instant navigation (no race conditions)
+
+## Key Files
+- `shared/schema.ts` - All data models (organizations, users, modules, quizzes, assignments, certificates, audit events, exports)
+- `server/routes.ts` - All API endpoints with RBAC middleware
+- `server/storage.ts` - Database storage layer (IStorage interface + DatabaseStorage)
+- `server/seed.ts` - Demo data seeder
+- `server/db.ts` - PostgreSQL connection
+- `client/src/App.tsx` - Main app with flat routing and ProtectedRoute wrapper
+- `client/src/lib/auth.tsx` - Auth context provider (uses setQueryData for instant auth state updates)
+- `client/src/lib/theme.tsx` - Dark/light theme provider
+- `client/src/components/app-sidebar.tsx` - Navigation sidebar with full path links
+
+## Pages
+- `/` - Landing page
+- `/login`, `/signup` - Authentication
+- `/app` - Dashboard (compliance status, risk score)
+- `/app/org` - Organization profile
+- `/app/staff` - Staff management
+- `/app/training` - Training catalog (HIPAA + OSHA modules)
+- `/app/training/:moduleId` - Module content + quiz
+- `/app/records` - Training logs + certificates
+- `/app/audit-log` - Audit event log
+- `/app/reminders` - Upcoming/overdue items
+- `/app/exports` - Audit pack exports
+- `/app/billing` - Billing stub
+
+## Roles
+- OWNER: Full access including billing
+- OFFICE_ADMIN: Staff management, training, dashboards, exports
+- COMPLIANCE_OFFICER: Dashboards, training assignments, reports, exports
+- STAFF: Complete assigned training, take quizzes, view own certificates
+
+## Demo Account
+- Email: demo@protocol4.com
+- Password: demo123
+- Organization: Bright Smile Dental
+
+## Running
+- `npm run dev` starts both frontend and backend
+- Database schema must be pushed via `npm run db:push` before first run
+- Seed data auto-created if not present on startup
+
+## Recent Changes (Feb 2026)
+- Fixed auth race condition: login/signup now use `setQueryData` instead of `invalidateQueries`
+- Fixed wouter v3 routing: switched from nested routing to flat routing pattern
+- Improved session security: `secure` cookies in production, requires SESSION_SECRET env var
+- Removed auto db:push from server startup to prevent slow/blocking restarts
+- Login/signup API now returns orgName in response for immediate sidebar display

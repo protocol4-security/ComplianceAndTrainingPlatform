@@ -1,38 +1,197 @@
-import { type User, type InsertUser } from "@shared/schema";
-import { randomUUID } from "crypto";
-
-// modify the interface with any CRUD methods
-// you might need
+import { eq, and, desc, gte, lte, or, ne, sql, inArray } from "drizzle-orm";
+import { db } from "./db";
+import {
+  organizations, users, moduleTemplates, quizQuestions,
+  assignments, quizAttempts, certificates, auditEvents, exportJobs,
+  type Organization, type InsertOrganization,
+  type User, type InsertUser,
+  type ModuleTemplate, type InsertModuleTemplate,
+  type QuizQuestion, type InsertQuizQuestion,
+  type Assignment, type InsertAssignment,
+  type QuizAttempt, type InsertQuizAttempt,
+  type Certificate, type InsertCertificate,
+  type AuditEvent, type InsertAuditEvent,
+  type ExportJob, type InsertExportJob,
+} from "@shared/schema";
 
 export interface IStorage {
-  getUser(id: string): Promise<User | undefined>;
-  getUserByUsername(username: string): Promise<User | undefined>;
+  createOrganization(org: InsertOrganization): Promise<Organization>;
+  getOrganization(id: string): Promise<Organization | undefined>;
+  updateOrganization(id: string, data: Partial<InsertOrganization>): Promise<Organization>;
+
   createUser(user: InsertUser): Promise<User>;
+  getUser(id: string): Promise<User | undefined>;
+  getUserByEmail(email: string): Promise<User | undefined>;
+  getUsersByOrg(orgId: string): Promise<User[]>;
+  updateUser(id: string, data: Partial<InsertUser>): Promise<User>;
+
+  getAllModules(): Promise<ModuleTemplate[]>;
+  getModule(id: string): Promise<ModuleTemplate | undefined>;
+  createModule(mod: InsertModuleTemplate): Promise<ModuleTemplate>;
+
+  getQuestionsByModule(moduleId: string): Promise<QuizQuestion[]>;
+  createQuizQuestion(q: InsertQuizQuestion): Promise<QuizQuestion>;
+
+  createAssignment(a: InsertAssignment): Promise<Assignment>;
+  getAssignment(id: string): Promise<Assignment | undefined>;
+  getAssignmentsByOrg(orgId: string): Promise<Assignment[]>;
+  getAssignmentsByUser(userId: string): Promise<Assignment[]>;
+  getAssignmentByUserAndModule(userId: string, moduleId: string): Promise<Assignment | undefined>;
+  updateAssignment(id: string, data: Partial<InsertAssignment>): Promise<Assignment>;
+
+  createQuizAttempt(a: InsertQuizAttempt): Promise<QuizAttempt>;
+  getAttemptsByAssignment(assignmentId: string): Promise<QuizAttempt[]>;
+
+  createCertificate(c: InsertCertificate): Promise<Certificate>;
+  getCertificatesByOrg(orgId: string): Promise<Certificate[]>;
+  getCertificateByAssignment(assignmentId: string): Promise<Certificate | undefined>;
+
+  createAuditEvent(e: InsertAuditEvent): Promise<AuditEvent>;
+  getAuditEventsByOrg(orgId: string): Promise<AuditEvent[]>;
+
+  createExportJob(e: InsertExportJob): Promise<ExportJob>;
+  getExportJobsByOrg(orgId: string): Promise<ExportJob[]>;
+  updateExportJob(id: string, data: Partial<InsertExportJob>): Promise<ExportJob>;
 }
 
-export class MemStorage implements IStorage {
-  private users: Map<string, User>;
+export class DatabaseStorage implements IStorage {
+  async createOrganization(org: InsertOrganization): Promise<Organization> {
+    const [result] = await db.insert(organizations).values(org).returning();
+    return result;
+  }
 
-  constructor() {
-    this.users = new Map();
+  async getOrganization(id: string): Promise<Organization | undefined> {
+    const [result] = await db.select().from(organizations).where(eq(organizations.id, id));
+    return result;
+  }
+
+  async updateOrganization(id: string, data: Partial<InsertOrganization>): Promise<Organization> {
+    const [result] = await db.update(organizations).set(data).where(eq(organizations.id, id)).returning();
+    return result;
+  }
+
+  async createUser(user: InsertUser): Promise<User> {
+    const [result] = await db.insert(users).values(user).returning();
+    return result;
   }
 
   async getUser(id: string): Promise<User | undefined> {
-    return this.users.get(id);
+    const [result] = await db.select().from(users).where(eq(users.id, id));
+    return result;
   }
 
-  async getUserByUsername(username: string): Promise<User | undefined> {
-    return Array.from(this.users.values()).find(
-      (user) => user.username === username,
+  async getUserByEmail(email: string): Promise<User | undefined> {
+    const [result] = await db.select().from(users).where(eq(users.email, email));
+    return result;
+  }
+
+  async getUsersByOrg(orgId: string): Promise<User[]> {
+    return db.select().from(users).where(eq(users.orgId, orgId)).orderBy(desc(users.createdAt));
+  }
+
+  async updateUser(id: string, data: Partial<InsertUser>): Promise<User> {
+    const [result] = await db.update(users).set(data).where(eq(users.id, id)).returning();
+    return result;
+  }
+
+  async getAllModules(): Promise<ModuleTemplate[]> {
+    return db.select().from(moduleTemplates).orderBy(moduleTemplates.track, moduleTemplates.title);
+  }
+
+  async getModule(id: string): Promise<ModuleTemplate | undefined> {
+    const [result] = await db.select().from(moduleTemplates).where(eq(moduleTemplates.id, id));
+    return result;
+  }
+
+  async createModule(mod: InsertModuleTemplate): Promise<ModuleTemplate> {
+    const [result] = await db.insert(moduleTemplates).values(mod).returning();
+    return result;
+  }
+
+  async getQuestionsByModule(moduleId: string): Promise<QuizQuestion[]> {
+    return db.select().from(quizQuestions).where(eq(quizQuestions.moduleTemplateId, moduleId));
+  }
+
+  async createQuizQuestion(q: InsertQuizQuestion): Promise<QuizQuestion> {
+    const [result] = await db.insert(quizQuestions).values(q).returning();
+    return result;
+  }
+
+  async createAssignment(a: InsertAssignment): Promise<Assignment> {
+    const [result] = await db.insert(assignments).values(a).returning();
+    return result;
+  }
+
+  async getAssignment(id: string): Promise<Assignment | undefined> {
+    const [result] = await db.select().from(assignments).where(eq(assignments.id, id));
+    return result;
+  }
+
+  async getAssignmentsByOrg(orgId: string): Promise<Assignment[]> {
+    return db.select().from(assignments).where(eq(assignments.orgId, orgId)).orderBy(desc(assignments.createdAt));
+  }
+
+  async getAssignmentsByUser(userId: string): Promise<Assignment[]> {
+    return db.select().from(assignments).where(eq(assignments.userId, userId));
+  }
+
+  async getAssignmentByUserAndModule(userId: string, moduleId: string): Promise<Assignment | undefined> {
+    const [result] = await db.select().from(assignments).where(
+      and(eq(assignments.userId, userId), eq(assignments.moduleTemplateId, moduleId))
     );
+    return result;
   }
 
-  async createUser(insertUser: InsertUser): Promise<User> {
-    const id = randomUUID();
-    const user: User = { ...insertUser, id };
-    this.users.set(id, user);
-    return user;
+  async updateAssignment(id: string, data: Partial<InsertAssignment>): Promise<Assignment> {
+    const [result] = await db.update(assignments).set({ ...data, updatedAt: new Date() }).where(eq(assignments.id, id)).returning();
+    return result;
+  }
+
+  async createQuizAttempt(a: InsertQuizAttempt): Promise<QuizAttempt> {
+    const [result] = await db.insert(quizAttempts).values(a).returning();
+    return result;
+  }
+
+  async getAttemptsByAssignment(assignmentId: string): Promise<QuizAttempt[]> {
+    return db.select().from(quizAttempts).where(eq(quizAttempts.assignmentId, assignmentId)).orderBy(desc(quizAttempts.startedAt));
+  }
+
+  async createCertificate(c: InsertCertificate): Promise<Certificate> {
+    const [result] = await db.insert(certificates).values(c).returning();
+    return result;
+  }
+
+  async getCertificatesByOrg(orgId: string): Promise<Certificate[]> {
+    return db.select().from(certificates).where(eq(certificates.orgId, orgId)).orderBy(desc(certificates.issuedAt));
+  }
+
+  async getCertificateByAssignment(assignmentId: string): Promise<Certificate | undefined> {
+    const [result] = await db.select().from(certificates).where(eq(certificates.assignmentId, assignmentId));
+    return result;
+  }
+
+  async createAuditEvent(e: InsertAuditEvent): Promise<AuditEvent> {
+    const [result] = await db.insert(auditEvents).values(e).returning();
+    return result;
+  }
+
+  async getAuditEventsByOrg(orgId: string): Promise<AuditEvent[]> {
+    return db.select().from(auditEvents).where(eq(auditEvents.orgId, orgId)).orderBy(desc(auditEvents.createdAt));
+  }
+
+  async createExportJob(e: InsertExportJob): Promise<ExportJob> {
+    const [result] = await db.insert(exportJobs).values(e).returning();
+    return result;
+  }
+
+  async getExportJobsByOrg(orgId: string): Promise<ExportJob[]> {
+    return db.select().from(exportJobs).where(eq(exportJobs.orgId, orgId)).orderBy(desc(exportJobs.createdAt));
+  }
+
+  async updateExportJob(id: string, data: Partial<InsertExportJob>): Promise<ExportJob> {
+    const [result] = await db.update(exportJobs).set(data).where(eq(exportJobs.id, id)).returning();
+    return result;
   }
 }
 
-export const storage = new MemStorage();
+export const storage = new DatabaseStorage();

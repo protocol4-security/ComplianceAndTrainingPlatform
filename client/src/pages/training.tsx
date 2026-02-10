@@ -1,0 +1,213 @@
+import { useState } from "react";
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useForm } from "react-hook-form";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { assignTrainingSchema } from "@shared/schema";
+import { z } from "zod";
+import { Link } from "wouter";
+import { Card, CardContent, CardHeader } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
+import { Input } from "@/components/ui/input";
+import { Skeleton } from "@/components/ui/skeleton";
+import { BookOpen, Clock, ArrowRight, Loader2, Send } from "lucide-react";
+import { useToast } from "@/hooks/use-toast";
+import { apiRequest } from "@/lib/queryClient";
+import { useAuth } from "@/lib/auth";
+import type { ModuleTemplate, User } from "@shared/schema";
+
+type AssignForm = z.infer<typeof assignTrainingSchema>;
+
+export default function TrainingPage() {
+  const { toast } = useToast();
+  const queryClient = useQueryClient();
+  const { user } = useAuth();
+  const [assignOpen, setAssignOpen] = useState(false);
+  const isAdmin = user?.role === "OWNER" || user?.role === "OFFICE_ADMIN" || user?.role === "COMPLIANCE_OFFICER";
+
+  const { data: modules, isLoading } = useQuery<ModuleTemplate[]>({ queryKey: ["/api/modules"] });
+  const { data: staff } = useQuery<User[]>({ queryKey: ["/api/staff"], enabled: isAdmin });
+
+  const form = useForm<AssignForm>({
+    resolver: zodResolver(assignTrainingSchema),
+    defaultValues: { userIds: [], moduleTemplateId: "", dueDate: "" },
+  });
+
+  const assignMutation = useMutation({
+    mutationFn: async (data: AssignForm) => {
+      await apiRequest("POST", "/api/assignments", data);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/assignments"] });
+      setAssignOpen(false);
+      form.reset();
+      toast({ title: "Training assigned successfully" });
+    },
+    onError: (err: any) => {
+      toast({ variant: "destructive", title: "Failed", description: err.message });
+    },
+  });
+
+  const hipaaModules = modules?.filter((m) => m.track === "HIPAA") || [];
+  const oshaModules = modules?.filter((m) => m.track === "OSHA") || [];
+
+  if (isLoading) {
+    return (
+      <div className="space-y-6 p-6">
+        <Skeleton className="h-8 w-48" />
+        <div className="grid gap-4 sm:grid-cols-2">
+          {[1, 2, 3, 4].map((i) => <Skeleton key={i} className="h-48" />)}
+        </div>
+      </div>
+    );
+  }
+
+  const ModuleCard = ({ mod }: { mod: ModuleTemplate }) => (
+    <Card className="hover-elevate" data-testid={`card-module-${mod.id}`}>
+      <CardContent className="p-6">
+        <div className="mb-3 flex items-center justify-between gap-2">
+          <Badge variant={mod.track === "HIPAA" ? "default" : "secondary"}>
+            {mod.track}
+          </Badge>
+          <span className="flex items-center gap-1 text-xs text-muted-foreground">
+            <Clock className="h-3 w-3" />
+            {mod.estMinutes} min
+          </span>
+        </div>
+        <h3 className="mb-2 font-semibold">{mod.title}</h3>
+        <p className="mb-4 text-sm text-muted-foreground line-clamp-2">
+          Version {mod.version}
+        </p>
+        <Link href={`/app/training/${mod.id}`}>
+          <Button variant="outline" size="sm" className="w-full" data-testid={`button-view-module-${mod.id}`}>
+            View Module
+            <ArrowRight className="ml-2 h-3 w-3" />
+          </Button>
+        </Link>
+      </CardContent>
+    </Card>
+  );
+
+  return (
+    <div className="space-y-6 p-6">
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold" data-testid="text-training-title">Training Catalog</h1>
+          <p className="text-muted-foreground">{modules?.length || 0} modules available</p>
+        </div>
+        {isAdmin && (
+          <Dialog open={assignOpen} onOpenChange={setAssignOpen}>
+            <DialogTrigger asChild>
+              <Button data-testid="button-assign-training">
+                <Send className="mr-2 h-4 w-4" />
+                Assign Training
+              </Button>
+            </DialogTrigger>
+            <DialogContent className="max-w-md">
+              <DialogHeader>
+                <DialogTitle>Assign Training</DialogTitle>
+              </DialogHeader>
+              <Form {...form}>
+                <form onSubmit={form.handleSubmit((v) => assignMutation.mutate(v))} className="space-y-4">
+                  <FormField control={form.control} name="moduleTemplateId" render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>Training Module</FormLabel>
+                      <Select onValueChange={field.onChange} value={field.value}>
+                        <FormControl><SelectTrigger data-testid="select-assign-module"><SelectValue placeholder="Select module" /></SelectTrigger></FormControl>
+                        <SelectContent>
+                          {modules?.map((m) => (
+                            <SelectItem key={m.id} value={m.id}>{m.track}: {m.title}</SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                      <FormMessage />
+                    </FormItem>
+                  )} />
+                  <FormField control={form.control} name="userIds" render={() => (
+                    <FormItem>
+                      <FormLabel>Staff Members</FormLabel>
+                      <div className="max-h-40 space-y-2 overflow-y-auto rounded-md border p-3">
+                        {staff?.filter((s) => s.isActive).map((s) => (
+                          <FormField
+                            key={s.id}
+                            control={form.control}
+                            name="userIds"
+                            render={({ field }) => (
+                              <div className="flex items-center gap-2">
+                                <Checkbox
+                                  checked={field.value?.includes(s.id)}
+                                  onCheckedChange={(checked) => {
+                                    const current = field.value || [];
+                                    field.onChange(
+                                      checked
+                                        ? [...current, s.id]
+                                        : current.filter((id: string) => id !== s.id)
+                                    );
+                                  }}
+                                  data-testid={`checkbox-staff-${s.id}`}
+                                />
+                                <span className="text-sm">{s.name} ({s.jobFunction})</span>
+                              </div>
+                            )}
+                          />
+                        ))}
+                      </div>
+                      <FormMessage />
+                    </FormItem>
+                  )} />
+                  <FormField control={form.control} name="dueDate" render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>Due Date (optional)</FormLabel>
+                      <FormControl>
+                        <Input type="date" {...field} data-testid="input-due-date" />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )} />
+                  <Button type="submit" className="w-full" disabled={assignMutation.isPending} data-testid="button-submit-assign">
+                    {assignMutation.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                    Assign Training
+                  </Button>
+                </form>
+              </Form>
+            </DialogContent>
+          </Dialog>
+        )}
+      </div>
+
+      <Tabs defaultValue="hipaa">
+        <TabsList>
+          <TabsTrigger value="hipaa" data-testid="tab-hipaa">HIPAA ({hipaaModules.length})</TabsTrigger>
+          <TabsTrigger value="osha" data-testid="tab-osha">OSHA ({oshaModules.length})</TabsTrigger>
+        </TabsList>
+        <TabsContent value="hipaa" className="mt-4">
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {hipaaModules.map((mod) => <ModuleCard key={mod.id} mod={mod} />)}
+          </div>
+          {hipaaModules.length === 0 && (
+            <div className="flex flex-col items-center py-12 text-center">
+              <BookOpen className="mb-2 h-8 w-8 text-muted-foreground opacity-50" />
+              <p className="text-sm text-muted-foreground">No HIPAA modules available</p>
+            </div>
+          )}
+        </TabsContent>
+        <TabsContent value="osha" className="mt-4">
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {oshaModules.map((mod) => <ModuleCard key={mod.id} mod={mod} />)}
+          </div>
+          {oshaModules.length === 0 && (
+            <div className="flex flex-col items-center py-12 text-center">
+              <BookOpen className="mb-2 h-8 w-8 text-muted-foreground opacity-50" />
+              <p className="text-sm text-muted-foreground">No OSHA modules available</p>
+            </div>
+          )}
+        </TabsContent>
+      </Tabs>
+    </div>
+  );
+}

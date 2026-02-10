@@ -1,0 +1,180 @@
+import { useLocation, Link } from "wouter";
+import {
+  LayoutDashboard,
+  Building2,
+  Users,
+  BookOpen,
+  FileText,
+  Shield,
+  Bell,
+  Download,
+  CreditCard,
+  LogOut,
+  Moon,
+  Sun,
+} from "lucide-react";
+import {
+  Sidebar,
+  SidebarContent,
+  SidebarGroup,
+  SidebarGroupContent,
+  SidebarGroupLabel,
+  SidebarMenu,
+  SidebarMenuButton,
+  SidebarMenuItem,
+  SidebarHeader,
+  SidebarFooter,
+} from "@/components/ui/sidebar";
+import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { useAuth } from "@/lib/auth";
+import { useTheme } from "@/lib/theme";
+import { useQuery } from "@tanstack/react-query";
+
+const mainNav = [
+  { title: "Dashboard", url: "/app", icon: LayoutDashboard, testId: "link-dashboard" },
+  { title: "Organization", url: "/app/org", icon: Building2, testId: "link-organization" },
+  { title: "Staff", url: "/app/staff", icon: Users, testId: "link-staff" },
+  { title: "Training", url: "/app/training", icon: BookOpen, testId: "link-training" },
+];
+
+const complianceNav = [
+  { title: "Records", url: "/app/records", icon: FileText, testId: "link-records" },
+  { title: "Audit Log", url: "/app/audit-log", icon: Shield, testId: "link-audit-log" },
+  { title: "Reminders", url: "/app/reminders", icon: Bell, testId: "link-reminders" },
+  { title: "Exports", url: "/app/exports", icon: Download, testId: "link-exports" },
+];
+
+const settingsNav = [
+  { title: "Billing", url: "/app/billing", icon: CreditCard, testId: "link-billing" },
+];
+
+export function AppSidebar() {
+  const [location] = useLocation();
+  const { user, logout } = useAuth();
+  const { theme, toggleTheme } = useTheme();
+
+  const { data: reminders } = useQuery<{ overdueCount: number }>({
+    queryKey: ["/api/reminders/summary"],
+    enabled: !!user,
+  });
+
+  const isActive = (url: string) => {
+    if (url === "/app") return location === "/app";
+    return location.startsWith(url);
+  };
+
+  const initials = user?.name
+    ?.split(" ")
+    .map((n) => n[0])
+    .join("")
+    .toUpperCase()
+    .slice(0, 2) || "?";
+
+  const isAdmin = user?.role === "OWNER" || user?.role === "OFFICE_ADMIN" || user?.role === "COMPLIANCE_OFFICER";
+
+  return (
+    <Sidebar>
+      <SidebarHeader className="p-4">
+        <Link href="/app" data-testid="link-logo">
+          <div className="flex items-center gap-2">
+            <div className="flex h-8 w-8 items-center justify-center rounded-md bg-primary">
+              <Shield className="h-4 w-4 text-primary-foreground" />
+            </div>
+            <div className="flex flex-col">
+              <span className="text-sm font-semibold leading-tight">Protocol4</span>
+              <span className="text-xs text-muted-foreground leading-tight">Compliance</span>
+            </div>
+          </div>
+        </Link>
+      </SidebarHeader>
+      <SidebarContent>
+        <SidebarGroup>
+          <SidebarGroupLabel>Main</SidebarGroupLabel>
+          <SidebarGroupContent>
+            <SidebarMenu>
+              {mainNav.map((item) => {
+                if (!isAdmin && (item.url === "/app/org" || item.url === "/app/staff")) return null;
+                return (
+                  <SidebarMenuItem key={item.title}>
+                    <SidebarMenuButton asChild isActive={isActive(item.url)}>
+                      <Link href={item.url} data-testid={item.testId}>
+                        <item.icon className="h-4 w-4" />
+                        <span>{item.title}</span>
+                      </Link>
+                    </SidebarMenuButton>
+                  </SidebarMenuItem>
+                );
+              })}
+            </SidebarMenu>
+          </SidebarGroupContent>
+        </SidebarGroup>
+
+        {isAdmin && (
+          <SidebarGroup>
+            <SidebarGroupLabel>Compliance</SidebarGroupLabel>
+            <SidebarGroupContent>
+              <SidebarMenu>
+                {complianceNav.map((item) => (
+                  <SidebarMenuItem key={item.title}>
+                    <SidebarMenuButton asChild isActive={isActive(item.url)}>
+                      <Link href={item.url} data-testid={item.testId}>
+                        <item.icon className="h-4 w-4" />
+                        <span>{item.title}</span>
+                        {item.title === "Reminders" && reminders?.overdueCount ? (
+                          <Badge variant="destructive" className="ml-auto text-xs">
+                            {reminders.overdueCount}
+                          </Badge>
+                        ) : null}
+                      </Link>
+                    </SidebarMenuButton>
+                  </SidebarMenuItem>
+                ))}
+              </SidebarMenu>
+            </SidebarGroupContent>
+          </SidebarGroup>
+        )}
+
+        {user?.role === "OWNER" && (
+          <SidebarGroup>
+            <SidebarGroupLabel>Settings</SidebarGroupLabel>
+            <SidebarGroupContent>
+              <SidebarMenu>
+                {settingsNav.map((item) => (
+                  <SidebarMenuItem key={item.title}>
+                    <SidebarMenuButton asChild isActive={isActive(item.url)}>
+                      <Link href={item.url} data-testid={item.testId}>
+                        <item.icon className="h-4 w-4" />
+                        <span>{item.title}</span>
+                      </Link>
+                    </SidebarMenuButton>
+                  </SidebarMenuItem>
+                ))}
+              </SidebarMenu>
+            </SidebarGroupContent>
+          </SidebarGroup>
+        )}
+      </SidebarContent>
+      <SidebarFooter className="p-3">
+        <div className="flex items-center gap-2 rounded-md p-2">
+          <Avatar className="h-8 w-8">
+            <AvatarFallback className="text-xs bg-primary/10 text-primary">{initials}</AvatarFallback>
+          </Avatar>
+          <div className="flex flex-col flex-1 min-w-0">
+            <span className="text-sm font-medium truncate">{user?.name}</span>
+            <span className="text-xs text-muted-foreground truncate">{user?.role?.replace("_", " ")}</span>
+          </div>
+          <div className="flex gap-1">
+            <Button size="icon" variant="ghost" onClick={toggleTheme} data-testid="button-theme-toggle">
+              {theme === "dark" ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+            </Button>
+            <Button size="icon" variant="ghost" onClick={logout} data-testid="button-logout">
+              <LogOut className="h-4 w-4" />
+            </Button>
+          </div>
+        </div>
+      </SidebarFooter>
+    </Sidebar>
+  );
+}

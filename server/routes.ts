@@ -1,16 +1,643 @@
-import type { Express } from "express";
+import type { Express, Request, Response, NextFunction } from "express";
 import { createServer, type Server } from "http";
+import session from "express-session";
+import bcrypt from "bcryptjs";
 import { storage } from "./storage";
+import { seedDatabase } from "./seed";
+import { loginSchema, signupSchema, inviteStaffSchema, assignTrainingSchema } from "@shared/schema";
+import { z } from "zod";
+import connectPgSimple from "connect-pg-simple";
+import { pool } from "./db";
+
+const PgSession = connectPgSimple(session);
+
+declare module "express-session" {
+  interface SessionData {
+    userId: string;
+    orgId: string;
+  }
+}
+
+function requireAuth(req: Request, res: Response, next: NextFunction) {
+  if (!req.session.userId) {
+    return res.status(401).json({ message: "Unauthorized" });
+  }
+  next();
+}
+
+function requireRole(...roles: string[]) {
+  return async (req: Request, res: Response, next: NextFunction) => {
+    if (!req.session.userId) return res.status(401).json({ message: "Unauthorized" });
+    const user = await storage.getUser(req.session.userId);
+    if (!user || !roles.includes(user.role!)) {
+      return res.status(403).json({ message: "Forbidden" });
+    }
+    next();
+  };
+}
 
 export async function registerRoutes(
   httpServer: Server,
   app: Express
 ): Promise<Server> {
-  // put application routes here
-  // prefix all routes with /api
+  const isProduction = process.env.NODE_ENV === "production";
 
-  // use storage to perform CRUD operations on the storage interface
-  // e.g. storage.insertUser(user) or storage.getUserByUsername(username)
+  app.use(
+    session({
+      store: new PgSession({
+        pool: pool as any,
+        tableName: "session",
+        createTableIfMissing: true,
+      }),
+      secret: process.env.SESSION_SECRET!,
+      resave: false,
+      saveUninitialized: false,
+      cookie: {
+        maxAge: 7 * 24 * 60 * 60 * 1000,
+        httpOnly: true,
+        secure: isProduction,
+        sameSite: "lax",
+      },
+    })
+  );
+
+  await seedDatabase();
+
+  // Auth routes
+  app.get("/api/auth/me", async (req, res) => {
+    if (!req.session.userId) return res.status(401).json({ message: "Not authenticated" });
+    const user = await storage.getUser(req.session.userId);
+    if (!user) return res.status(401).json({ message: "User not found" });
+    const org = await storage.getOrganization(user.orgId);
+    const { passwordHash, ...safeUser } = user;
+    res.json({ ...safeUser, orgName: org?.name });
+  });
+
+  app.post("/api/auth/login", async (req, res) => {
+    try {
+      const { email, password } = loginSchema.parse(req.body);
+      const user = await storage.getUserByEmail(email);
+      if (!user || !user.isActive) {
+        return res.status(401).json({ message: "Invalid credentials" });
+      }
+      const valid = await bcrypt.compare(password, user.passwordHash);
+      if (!valid) {
+        return res.status(401).json({ message: "Invalid credentials" });
+      }
+      req.session.userId = user.id;
+      req.session.orgId = user.orgId;
+
+      await storage.createAuditEvent({
+        orgId: user.orgId,
+        actorUserId: user.id,
+        type: "USER_LOGIN",
+        metadata: { email: user.email },
+      });
+
+      const org = await storage.getOrganization(user.orgId);
+      const { passwordHash, ...safeUser } = user;
+      res.json({ ...safeUser, orgName: org?.name });
+    } catch (err: any) {
+      res.status(400).json({ message: err.message || "Invalid request" });
+    }
+  });
+
+  app.post("/api/auth/signup", async (req, res) => {
+    try {
+      const { orgName, name, email, password } = signupSchema.parse(req.body);
+      const existing = await storage.getUserByEmail(email);
+      if (existing) {
+        return res.status(400).json({ message: "Email already in use" });
+      }
+      const passwordHash = await bcrypt.hash(password, 10);
+      const org = await storage.createOrganization({ name: orgName });
+      const user = await storage.createUser({
+        orgId: org.id,
+        email,
+        name,
+        role: "OWNER",
+        passwordHash,
+        isActive: true,
+        hireDate: new Date(),
+      });
+
+      await storage.createAuditEvent({
+        orgId: org.id,
+        actorUserId: user.id,
+        type: "ORGANIZATION_CREATED",
+        metadata: { orgName },
+      });
+
+      req.session.userId = user.id;
+      req.session.orgId = org.id;
+
+      const { passwordHash: _, ...safeUser } = user;
+      res.json({ ...safeUser, orgName: org.name });
+    } catch (err: any) {
+      res.status(400).json({ message: err.message || "Invalid request" });
+    }
+  });
+
+  app.post("/api/auth/logout", (req, res) => {
+    req.session.destroy(() => {
+      res.json({ ok: true });
+    });
+  });
+
+  // Organization routes
+  app.get("/api/org", requireAuth, async (req, res) => {
+    const org = await storage.getOrganization(req.session.orgId!);
+    const staff = await storage.getUsersByOrg(req.session.orgId!);
+    res.json({ org, staff: staff.map(({ passwordHash, ...s }) => s) });
+  });
+
+  app.patch("/api/org", requireRole("OWNER", "OFFICE_ADMIN"), async (req, res) => {
+    try {
+      const { name, address, calendarYearStartMonth, complianceOfficerUserId } = req.body;
+      const updated = await storage.updateOrganization(req.session.orgId!, {
+        name,
+        address,
+        calendarYearStartMonth,
+        complianceOfficerUserId: complianceOfficerUserId === "none" ? null : complianceOfficerUserId,
+      });
+
+      await storage.createAuditEvent({
+        orgId: req.session.orgId!,
+        actorUserId: req.session.userId!,
+        type: "ORG_UPDATED",
+        metadata: { name },
+      });
+
+      res.json(updated);
+    } catch (err: any) {
+      res.status(400).json({ message: err.message });
+    }
+  });
+
+  // Staff routes
+  app.get("/api/staff", requireAuth, async (req, res) => {
+    const staff = await storage.getUsersByOrg(req.session.orgId!);
+    res.json(staff.map(({ passwordHash, ...s }) => s));
+  });
+
+  app.post("/api/staff", requireRole("OWNER", "OFFICE_ADMIN"), async (req, res) => {
+    try {
+      const data = inviteStaffSchema.parse(req.body);
+      const existing = await storage.getUserByEmail(data.email);
+      if (existing) {
+        return res.status(400).json({ message: "Email already in use" });
+      }
+      const passwordHash = await bcrypt.hash(data.password, 10);
+      const user = await storage.createUser({
+        orgId: req.session.orgId!,
+        email: data.email,
+        name: data.name,
+        role: data.role,
+        jobFunction: data.jobFunction,
+        passwordHash,
+        isActive: true,
+        hireDate: new Date(),
+      });
+
+      await storage.createAuditEvent({
+        orgId: req.session.orgId!,
+        actorUserId: req.session.userId!,
+        type: "STAFF_INVITED",
+        metadata: { name: data.name, email: data.email, role: data.role },
+      });
+
+      const { passwordHash: _, ...safeUser } = user;
+      res.json(safeUser);
+    } catch (err: any) {
+      res.status(400).json({ message: err.message });
+    }
+  });
+
+  app.patch("/api/staff/:id/deactivate", requireRole("OWNER", "OFFICE_ADMIN"), async (req, res) => {
+    const user = await storage.getUser(req.params.id);
+    if (!user || user.orgId !== req.session.orgId) {
+      return res.status(404).json({ message: "User not found" });
+    }
+    const updated = await storage.updateUser(req.params.id, {
+      isActive: false,
+      terminationDate: new Date(),
+    });
+
+    await storage.createAuditEvent({
+      orgId: req.session.orgId!,
+      actorUserId: req.session.userId!,
+      type: "STAFF_DEACTIVATED",
+      metadata: { name: user.name, email: user.email },
+    });
+
+    const { passwordHash, ...safeUser } = updated;
+    res.json(safeUser);
+  });
+
+  // Module routes
+  app.get("/api/modules", requireAuth, async (req, res) => {
+    const modules = await storage.getAllModules();
+    res.json(modules);
+  });
+
+  app.get("/api/modules/:id", requireAuth, async (req, res) => {
+    const mod = await storage.getModule(req.params.id);
+    if (!mod) return res.status(404).json({ message: "Module not found" });
+
+    const questions = await storage.getQuestionsByModule(req.params.id);
+    const assignment = await storage.getAssignmentByUserAndModule(req.session.userId!, req.params.id);
+    let attempts: any[] = [];
+    let certificate = null;
+
+    if (assignment) {
+      attempts = await storage.getAttemptsByAssignment(assignment.id);
+      certificate = await storage.getCertificateByAssignment(assignment.id);
+    }
+
+    // Shuffle questions for the quiz but don't send correct answers
+    const shuffledQuestions = [...questions].sort(() => Math.random() - 0.5);
+
+    res.json({
+      module: mod,
+      questions: shuffledQuestions.map(({ correctIndex, explanation, ...q }) => q),
+      assignment,
+      attempts,
+      certificate,
+    });
+  });
+
+  // Assignment routes
+  app.post("/api/assignments", requireRole("OWNER", "OFFICE_ADMIN", "COMPLIANCE_OFFICER"), async (req, res) => {
+    try {
+      const data = assignTrainingSchema.parse(req.body);
+      const created = [];
+
+      for (const userId of data.userIds) {
+        const user = await storage.getUser(userId);
+        if (!user || user.orgId !== req.session.orgId) continue;
+
+        const existing = await storage.getAssignmentByUserAndModule(userId, data.moduleTemplateId);
+        if (existing && existing.status === "COMPLETED") continue;
+        if (existing) {
+          await storage.updateAssignment(existing.id, {
+            dueDate: data.dueDate ? new Date(data.dueDate) : undefined,
+          });
+          continue;
+        }
+
+        const assignment = await storage.createAssignment({
+          orgId: req.session.orgId!,
+          userId,
+          moduleTemplateId: data.moduleTemplateId,
+          dueDate: data.dueDate ? new Date(data.dueDate) : null,
+          status: "NOT_STARTED",
+        });
+        created.push(assignment);
+      }
+
+      const mod = await storage.getModule(data.moduleTemplateId);
+      await storage.createAuditEvent({
+        orgId: req.session.orgId!,
+        actorUserId: req.session.userId!,
+        type: "ASSIGNMENT_CREATED",
+        metadata: { module: mod?.title, count: data.userIds.length },
+      });
+
+      res.json(created);
+    } catch (err: any) {
+      res.status(400).json({ message: err.message });
+    }
+  });
+
+  app.post("/api/assignments/self-assign", requireAuth, async (req, res) => {
+    try {
+      const { moduleTemplateId } = req.body;
+      const existing = await storage.getAssignmentByUserAndModule(req.session.userId!, moduleTemplateId);
+      if (existing) {
+        if (existing.status === "NOT_STARTED") {
+          await storage.updateAssignment(existing.id, { status: "IN_PROGRESS" });
+        }
+        return res.json(existing);
+      }
+
+      const thirtyDays = new Date();
+      thirtyDays.setDate(thirtyDays.getDate() + 30);
+
+      const assignment = await storage.createAssignment({
+        orgId: req.session.orgId!,
+        userId: req.session.userId!,
+        moduleTemplateId,
+        dueDate: thirtyDays,
+        status: "IN_PROGRESS",
+      });
+      res.json(assignment);
+    } catch (err: any) {
+      res.status(400).json({ message: err.message });
+    }
+  });
+
+  app.post("/api/assignments/:id/submit-quiz", requireAuth, async (req, res) => {
+    try {
+      const assignment = await storage.getAssignment(req.params.id);
+      if (!assignment || assignment.userId !== req.session.userId) {
+        return res.status(404).json({ message: "Assignment not found" });
+      }
+
+      const { answers } = req.body;
+      const questions = await storage.getQuestionsByModule(assignment.moduleTemplateId);
+
+      let correct = 0;
+      const graded = answers.map((a: any) => {
+        const question = questions.find((q) => q.id === a.questionId);
+        const isCorrect = question ? a.selectedIndex === question.correctIndex : false;
+        if (isCorrect) correct++;
+        return { ...a, correct: isCorrect };
+      });
+
+      const score = Math.round((correct / questions.length) * 100);
+      const passed = score >= 80;
+
+      const attempt = await storage.createQuizAttempt({
+        assignmentId: assignment.id,
+        userId: req.session.userId!,
+        completedAt: new Date(),
+        score,
+        passed,
+        answers: graded,
+      });
+
+      if (passed) {
+        await storage.updateAssignment(assignment.id, { status: "COMPLETED" });
+
+        const existingCert = await storage.getCertificateByAssignment(assignment.id);
+        if (!existingCert) {
+          const certNumber = `P4-${Date.now()}-${Math.random().toString(36).substr(2, 6).toUpperCase()}`;
+          await storage.createCertificate({
+            orgId: assignment.orgId,
+            userId: req.session.userId!,
+            moduleTemplateId: assignment.moduleTemplateId,
+            assignmentId: assignment.id,
+            certificateNumber: certNumber,
+          });
+
+          const mod = await storage.getModule(assignment.moduleTemplateId);
+          const user = await storage.getUser(req.session.userId!);
+          await storage.createAuditEvent({
+            orgId: assignment.orgId,
+            actorUserId: req.session.userId!,
+            type: "CERTIFICATE_GENERATED",
+            metadata: { module: mod?.title, user: user?.name, certificateNumber: certNumber },
+          });
+        }
+      } else {
+        await storage.updateAssignment(assignment.id, { status: "IN_PROGRESS" });
+      }
+
+      res.json(attempt);
+    } catch (err: any) {
+      res.status(400).json({ message: err.message });
+    }
+  });
+
+  // Dashboard
+  app.get("/api/dashboard", requireAuth, async (req, res) => {
+    const orgId = req.session.orgId!;
+    const staff = await storage.getUsersByOrg(orgId);
+    const allAssignments = await storage.getAssignmentsByOrg(orgId);
+    const certs = await storage.getCertificatesByOrg(orgId);
+    const org = await storage.getOrganization(orgId);
+    const auditLog = await storage.getAuditEventsByOrg(orgId);
+
+    const activeStaff = staff.filter((s) => s.isActive);
+    const completed = allAssignments.filter((a) => a.status === "COMPLETED");
+    const overdue = allAssignments.filter((a) => a.status === "OVERDUE");
+    const inProgress = allAssignments.filter((a) => a.status === "IN_PROGRESS");
+    const total = allAssignments.length;
+    const completionPercentage = total > 0 ? Math.round((completed.length / total) * 100) : 0;
+
+    // Risk score calculation
+    let riskScore = 0;
+    const riskFactors: string[] = [];
+
+    const overduePercent = activeStaff.length > 0 ? (overdue.length / allAssignments.length) * 100 : 0;
+    if (overduePercent > 0) {
+      riskScore += Math.min(overduePercent * 2, 40);
+      riskFactors.push(`${overdue.length} training assignment(s) are overdue`);
+    }
+
+    if (!org?.complianceOfficerUserId) {
+      riskScore += 15;
+      riskFactors.push("No Compliance Officer designated for the practice");
+    }
+
+    const staffWithoutAssignments = activeStaff.filter(
+      (s) => !allAssignments.some((a) => a.userId === s.id)
+    );
+    if (staffWithoutAssignments.length > 0) {
+      riskScore += Math.min(staffWithoutAssignments.length * 5, 20);
+      riskFactors.push(`${staffWithoutAssignments.length} staff member(s) have no training assignments`);
+    }
+
+    const missingAnnual = activeStaff.filter((s) => {
+      const userAssignments = allAssignments.filter((a) => a.userId === s.id && a.status === "COMPLETED");
+      const oneYearAgo = new Date();
+      oneYearAgo.setFullYear(oneYearAgo.getFullYear() - 1);
+      return userAssignments.length === 0 || !userAssignments.some((a) => a.updatedAt > oneYearAgo);
+    });
+    if (missingAnnual.length > 0 && activeStaff.length > 0) {
+      const percent = (missingAnnual.length / activeStaff.length) * 100;
+      riskScore += Math.min(percent * 0.25, 25);
+      if (missingAnnual.length > 0) {
+        riskFactors.push(`${missingAnnual.length} staff member(s) may need annual refresher training`);
+      }
+    }
+
+    riskScore = Math.min(Math.round(riskScore), 100);
+
+    let complianceStatus: "COMPLIANT" | "AT_RISK" | "NON_COMPLIANT" = "COMPLIANT";
+    if (riskScore > 50) complianceStatus = "NON_COMPLIANT";
+    else if (riskScore > 20) complianceStatus = "AT_RISK";
+
+    const recentActivity = auditLog.slice(0, 8).map((e) => ({
+      type: e.type.replace(/_/g, " "),
+      description: e.metadata ? Object.values(e.metadata as Record<string, any>).join(" - ") : "",
+      date: new Date(e.createdAt).toLocaleDateString(),
+    }));
+
+    res.json({
+      complianceStatus,
+      riskScore,
+      riskFactors,
+      totalStaff: staff.length,
+      activeStaff: activeStaff.length,
+      totalAssignments: total,
+      completedAssignments: completed.length,
+      overdueAssignments: overdue.length,
+      inProgressAssignments: inProgress.length,
+      certificatesIssued: certs.length,
+      completionPercentage,
+      recentActivity,
+    });
+  });
+
+  // Records
+  app.get("/api/records", requireAuth, async (req, res) => {
+    const orgId = req.session.orgId!;
+    const user = await storage.getUser(req.session.userId!);
+    const isAdmin = user?.role === "OWNER" || user?.role === "OFFICE_ADMIN" || user?.role === "COMPLIANCE_OFFICER";
+
+    const allAssignments = isAdmin
+      ? await storage.getAssignmentsByOrg(orgId)
+      : await storage.getAssignmentsByUser(req.session.userId!);
+
+    const modules = await storage.getAllModules();
+    const staff = await storage.getUsersByOrg(orgId);
+    const certs = await storage.getCertificatesByOrg(orgId);
+
+    const trainingLogs = await Promise.all(
+      allAssignments.map(async (a) => {
+        const mod = modules.find((m) => m.id === a.moduleTemplateId);
+        const staffMember = staff.find((s) => s.id === a.userId);
+        const attempts = await storage.getAttemptsByAssignment(a.id);
+        const bestAttempt = attempts.find((att) => att.passed) || attempts[0];
+        const cert = certs.find((c) => c.assignmentId === a.id);
+
+        return {
+          id: a.id,
+          userName: staffMember?.name || "Unknown",
+          userEmail: staffMember?.email || "",
+          moduleTitle: mod?.title || "Unknown",
+          track: mod?.track || "",
+          status: a.status,
+          score: bestAttempt?.score ?? null,
+          completedAt: bestAttempt?.completedAt ? bestAttempt.completedAt.toISOString() : null,
+          dueDate: a.dueDate ? a.dueDate.toISOString() : null,
+          certificateNumber: cert?.certificateNumber ?? null,
+        };
+      })
+    );
+
+    const certificateRecords = certs
+      .filter((c) => isAdmin || c.userId === req.session.userId)
+      .map((c) => {
+        const mod = modules.find((m) => m.id === c.moduleTemplateId);
+        const staffMember = staff.find((s) => s.id === c.userId);
+        return {
+          id: c.id,
+          userName: staffMember?.name || "Unknown",
+          moduleTitle: mod?.title || "Unknown",
+          track: mod?.track || "",
+          certificateNumber: c.certificateNumber,
+          issuedAt: c.issuedAt.toISOString(),
+        };
+      });
+
+    res.json({ trainingLogs, certificates: certificateRecords });
+  });
+
+  // Audit log
+  app.get("/api/audit-log", requireRole("OWNER", "OFFICE_ADMIN", "COMPLIANCE_OFFICER"), async (req, res) => {
+    const events = await storage.getAuditEventsByOrg(req.session.orgId!);
+    res.json(events);
+  });
+
+  // Reminders
+  app.get("/api/reminders", requireRole("OWNER", "OFFICE_ADMIN", "COMPLIANCE_OFFICER"), async (req, res) => {
+    const orgId = req.session.orgId!;
+    const allAssignments = await storage.getAssignmentsByOrg(orgId);
+    const modules = await storage.getAllModules();
+    const staff = await storage.getUsersByOrg(orgId);
+
+    const now = new Date();
+    const sevenDays = new Date();
+    sevenDays.setDate(sevenDays.getDate() + 7);
+
+    const upcoming = allAssignments
+      .filter((a) => a.dueDate && a.status !== "COMPLETED" && a.dueDate > now && a.dueDate <= sevenDays)
+      .map((a) => {
+        const mod = modules.find((m) => m.id === a.moduleTemplateId);
+        const user = staff.find((s) => s.id === a.userId);
+        const daysUntil = Math.ceil((a.dueDate!.getTime() - now.getTime()) / (1000 * 60 * 60 * 24));
+        return {
+          id: a.id,
+          userName: user?.name || "Unknown",
+          moduleTitle: mod?.title || "Unknown",
+          track: mod?.track || "",
+          dueDate: a.dueDate!.toISOString(),
+          status: "UPCOMING" as const,
+          daysUntilDue: daysUntil,
+        };
+      });
+
+    const overdue = allAssignments
+      .filter((a) => a.dueDate && a.status !== "COMPLETED" && a.dueDate < now)
+      .map((a) => {
+        const mod = modules.find((m) => m.id === a.moduleTemplateId);
+        const user = staff.find((s) => s.id === a.userId);
+        const daysOverdue = Math.ceil((now.getTime() - a.dueDate!.getTime()) / (1000 * 60 * 60 * 24));
+        return {
+          id: a.id,
+          userName: user?.name || "Unknown",
+          moduleTitle: mod?.title || "Unknown",
+          track: mod?.track || "",
+          dueDate: a.dueDate!.toISOString(),
+          status: "OVERDUE" as const,
+          daysUntilDue: -daysOverdue,
+        };
+      });
+
+    res.json({ upcoming, overdue });
+  });
+
+  app.get("/api/reminders/summary", requireAuth, async (req, res) => {
+    const orgId = req.session.orgId!;
+    const allAssignments = await storage.getAssignmentsByOrg(orgId);
+    const now = new Date();
+    const overdueCount = allAssignments.filter((a) => a.dueDate && a.status !== "COMPLETED" && a.dueDate < now).length;
+    res.json({ overdueCount });
+  });
+
+  // Exports
+  app.get("/api/exports", requireRole("OWNER", "OFFICE_ADMIN", "COMPLIANCE_OFFICER"), async (req, res) => {
+    const exports = await storage.getExportJobsByOrg(req.session.orgId!);
+    res.json(exports);
+  });
+
+  app.post("/api/exports", requireRole("OWNER", "OFFICE_ADMIN", "COMPLIANCE_OFFICER"), async (req, res) => {
+    try {
+      const { dateFrom, dateTo } = req.body;
+      const exportJob = await storage.createExportJob({
+        orgId: req.session.orgId!,
+        requestedByUserId: req.session.userId!,
+        dateFrom: dateFrom ? new Date(dateFrom) : null,
+        dateTo: dateTo ? new Date(dateTo) : null,
+        status: "COMPLETED",
+      });
+
+      await storage.createAuditEvent({
+        orgId: req.session.orgId!,
+        actorUserId: req.session.userId!,
+        type: "AUDIT_PACK_EXPORTED",
+        metadata: { dateFrom, dateTo },
+      });
+
+      res.json(exportJob);
+    } catch (err: any) {
+      res.status(400).json({ message: err.message });
+    }
+  });
+
+  // Billing stub
+  app.get("/api/billing", requireRole("OWNER"), async (req, res) => {
+    const staff = await storage.getUsersByOrg(req.session.orgId!);
+    const activeCount = staff.filter((s) => s.isActive).length;
+    res.json({
+      plan: "Professional",
+      staffCount: activeCount,
+      pricePerStaff: 12,
+      totalMonthly: activeCount * 12,
+    });
+  });
 
   return httpServer;
 }

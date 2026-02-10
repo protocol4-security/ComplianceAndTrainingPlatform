@@ -1,18 +1,162 @@
 import { sql } from "drizzle-orm";
-import { pgTable, text, varchar } from "drizzle-orm/pg-core";
+import { pgTable, text, varchar, integer, boolean, timestamp, json, pgEnum } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 
+export const roleEnum = pgEnum("role", ["OWNER", "OFFICE_ADMIN", "COMPLIANCE_OFFICER", "STAFF"]);
+export const jobFunctionEnum = pgEnum("job_function", ["Dentist", "Hygienist", "Assistant", "Front Desk", "Office Manager"]);
+export const trackEnum = pgEnum("track", ["HIPAA", "OSHA"]);
+export const assignmentStatusEnum = pgEnum("assignment_status", ["NOT_STARTED", "IN_PROGRESS", "COMPLETED", "OVERDUE"]);
+
+export const organizations = pgTable("organizations", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  name: text("name").notNull(),
+  address: text("address"),
+  calendarYearStartMonth: integer("calendar_year_start_month").default(1),
+  complianceOfficerUserId: varchar("compliance_officer_user_id"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
 export const users = pgTable("users", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
-  username: text("username").notNull().unique(),
-  password: text("password").notNull(),
+  orgId: varchar("org_id").notNull().references(() => organizations.id),
+  email: text("email").notNull().unique(),
+  name: text("name").notNull(),
+  role: roleEnum("role").notNull().default("STAFF"),
+  jobFunction: jobFunctionEnum("job_function"),
+  hireDate: timestamp("hire_date"),
+  terminationDate: timestamp("termination_date"),
+  isActive: boolean("is_active").default(true).notNull(),
+  passwordHash: text("password_hash").notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 
-export const insertUserSchema = createInsertSchema(users).pick({
-  username: true,
-  password: true,
+export const moduleTemplates = pgTable("module_templates", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  track: trackEnum("track").notNull(),
+  title: text("title").notNull(),
+  version: text("version").notNull().default("1.0"),
+  estMinutes: integer("est_minutes").notNull().default(30),
+  contentMarkdown: text("content_markdown").notNull(),
+  videoUrl: text("video_url"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 
-export type InsertUser = z.infer<typeof insertUserSchema>;
+export const quizQuestions = pgTable("quiz_questions", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  moduleTemplateId: varchar("module_template_id").notNull().references(() => moduleTemplates.id),
+  prompt: text("prompt").notNull(),
+  options: json("options").$type<string[]>().notNull(),
+  correctIndex: integer("correct_index").notNull(),
+  explanation: text("explanation"),
+});
+
+export const assignments = pgTable("assignments", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  orgId: varchar("org_id").notNull().references(() => organizations.id),
+  userId: varchar("user_id").notNull().references(() => users.id),
+  moduleTemplateId: varchar("module_template_id").notNull().references(() => moduleTemplates.id),
+  dueDate: timestamp("due_date"),
+  status: assignmentStatusEnum("status").notNull().default("NOT_STARTED"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+export const quizAttempts = pgTable("quiz_attempts", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  assignmentId: varchar("assignment_id").notNull().references(() => assignments.id),
+  userId: varchar("user_id").notNull().references(() => users.id),
+  startedAt: timestamp("started_at").defaultNow().notNull(),
+  completedAt: timestamp("completed_at"),
+  score: integer("score"),
+  passed: boolean("passed"),
+  answers: json("answers").$type<{ questionId: string; selectedIndex: number; correct: boolean }[]>(),
+});
+
+export const certificates = pgTable("certificates", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  orgId: varchar("org_id").notNull().references(() => organizations.id),
+  userId: varchar("user_id").notNull().references(() => users.id),
+  moduleTemplateId: varchar("module_template_id").notNull().references(() => moduleTemplates.id),
+  assignmentId: varchar("assignment_id").notNull().references(() => assignments.id),
+  certificateNumber: text("certificate_number").notNull().unique(),
+  pdfPath: text("pdf_path"),
+  issuedAt: timestamp("issued_at").defaultNow().notNull(),
+});
+
+export const auditEvents = pgTable("audit_events", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  orgId: varchar("org_id").notNull().references(() => organizations.id),
+  actorUserId: varchar("actor_user_id"),
+  type: text("type").notNull(),
+  metadata: json("metadata").$type<Record<string, any>>(),
+  ip: text("ip"),
+  userAgent: text("user_agent"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const exportJobs = pgTable("export_jobs", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  orgId: varchar("org_id").notNull().references(() => organizations.id),
+  requestedByUserId: varchar("requested_by_user_id").notNull().references(() => users.id),
+  dateFrom: timestamp("date_from"),
+  dateTo: timestamp("date_to"),
+  status: text("status").notNull().default("PENDING"),
+  zipPath: text("zip_path"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const insertOrganizationSchema = createInsertSchema(organizations).omit({ id: true, createdAt: true });
+export const insertUserSchema = createInsertSchema(users).omit({ id: true, createdAt: true });
+export const insertModuleTemplateSchema = createInsertSchema(moduleTemplates).omit({ id: true, createdAt: true });
+export const insertQuizQuestionSchema = createInsertSchema(quizQuestions).omit({ id: true });
+export const insertAssignmentSchema = createInsertSchema(assignments).omit({ id: true, createdAt: true, updatedAt: true });
+export const insertQuizAttemptSchema = createInsertSchema(quizAttempts).omit({ id: true, startedAt: true });
+export const insertCertificateSchema = createInsertSchema(certificates).omit({ id: true, issuedAt: true });
+export const insertAuditEventSchema = createInsertSchema(auditEvents).omit({ id: true, createdAt: true });
+export const insertExportJobSchema = createInsertSchema(exportJobs).omit({ id: true, createdAt: true });
+
+export type Organization = typeof organizations.$inferSelect;
+export type InsertOrganization = z.infer<typeof insertOrganizationSchema>;
 export type User = typeof users.$inferSelect;
+export type InsertUser = z.infer<typeof insertUserSchema>;
+export type ModuleTemplate = typeof moduleTemplates.$inferSelect;
+export type InsertModuleTemplate = z.infer<typeof insertModuleTemplateSchema>;
+export type QuizQuestion = typeof quizQuestions.$inferSelect;
+export type InsertQuizQuestion = z.infer<typeof insertQuizQuestionSchema>;
+export type Assignment = typeof assignments.$inferSelect;
+export type InsertAssignment = z.infer<typeof insertAssignmentSchema>;
+export type QuizAttempt = typeof quizAttempts.$inferSelect;
+export type InsertQuizAttempt = z.infer<typeof insertQuizAttemptSchema>;
+export type Certificate = typeof certificates.$inferSelect;
+export type InsertCertificate = z.infer<typeof insertCertificateSchema>;
+export type AuditEvent = typeof auditEvents.$inferSelect;
+export type InsertAuditEvent = z.infer<typeof insertAuditEventSchema>;
+export type ExportJob = typeof exportJobs.$inferSelect;
+export type InsertExportJob = z.infer<typeof insertExportJobSchema>;
+
+export const loginSchema = z.object({
+  email: z.string().email("Valid email required"),
+  password: z.string().min(6, "Password must be at least 6 characters"),
+});
+
+export const signupSchema = z.object({
+  orgName: z.string().min(2, "Practice name required"),
+  name: z.string().min(2, "Your name is required"),
+  email: z.string().email("Valid email required"),
+  password: z.string().min(6, "Password must be at least 6 characters"),
+});
+
+export const inviteStaffSchema = z.object({
+  name: z.string().min(2, "Name required"),
+  email: z.string().email("Valid email required"),
+  role: z.enum(["OFFICE_ADMIN", "COMPLIANCE_OFFICER", "STAFF"]),
+  jobFunction: z.enum(["Dentist", "Hygienist", "Assistant", "Front Desk", "Office Manager"]),
+  password: z.string().min(6, "Password must be at least 6 characters"),
+});
+
+export const assignTrainingSchema = z.object({
+  userIds: z.array(z.string()).min(1, "Select at least one staff member"),
+  moduleTemplateId: z.string().min(1, "Select a module"),
+  dueDate: z.string().optional(),
+});
