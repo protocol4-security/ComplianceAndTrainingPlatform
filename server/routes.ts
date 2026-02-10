@@ -609,52 +609,64 @@ export async function registerRoutes(
     const riskFactors: string[] = [];
 
     if (isAdmin) {
-      const overduePercent = allOrgAssignments.length > 0 ? (overdue.length / allOrgAssignments.length) * 100 : 0;
-      if (overduePercent > 0) {
-        riskScore += Math.min(overduePercent * 2, 40);
-        riskFactors.push(`${overdue.length} training assignment(s) are overdue`);
+      const incompleteRate = total > 0 ? ((total - completed.length) / total) * 100 : 0;
+      if (total > 0 && incompleteRate > 0) {
+        riskScore += Math.min(Math.round(incompleteRate * 0.5), 50);
+        if (completionPercentage < 100) {
+          riskFactors.push(`Training completion rate is ${completionPercentage}% (${completed.length}/${total} assignments)`);
+        }
       }
 
-      if (!org?.complianceOfficerUserId) {
-        riskScore += 15;
-        riskFactors.push("No Compliance Officer designated for the practice");
+      if (overdue.length > 0) {
+        const overdueWeight = Math.min(overdue.length * 5, 25);
+        riskScore += overdueWeight;
+        riskFactors.push(`${overdue.length} training assignment(s) are overdue`);
       }
 
       const staffWithoutAssignments = activeStaff.filter(
         (s) => !allOrgAssignments.some((a) => a.userId === s.id)
       );
       if (staffWithoutAssignments.length > 0) {
-        riskScore += Math.min(staffWithoutAssignments.length * 5, 20);
+        riskScore += Math.min(staffWithoutAssignments.length * 3, 15);
         riskFactors.push(`${staffWithoutAssignments.length} staff member(s) have no training assignments`);
       }
 
-      const missingAnnual = activeStaff.filter((s) => {
-        const userAssignments = allOrgAssignments.filter((a) => a.userId === s.id && a.status === "COMPLETED");
-        const oneYearAgo = new Date();
-        oneYearAgo.setFullYear(oneYearAgo.getFullYear() - 1);
-        return userAssignments.length === 0 || !userAssignments.some((a) => a.updatedAt > oneYearAgo);
-      });
-      if (missingAnnual.length > 0 && activeStaff.length > 0) {
-        const percent = (missingAnnual.length / activeStaff.length) * 100;
-        riskScore += Math.min(percent * 0.25, 25);
-        riskFactors.push(`${missingAnnual.length} staff member(s) may need annual refresher training`);
+      if (!org?.complianceOfficerUserId) {
+        riskScore += 10;
+        riskFactors.push("No Compliance Officer designated for the practice");
       }
     } else {
-      if (overdue.length > 0) {
-        riskScore += 40;
-        riskFactors.push(`You have ${overdue.length} overdue training assignment(s)`);
+      const incompleteRate = total > 0 ? ((total - completed.length) / total) * 100 : 0;
+      if (total > 0 && incompleteRate > 0) {
+        riskScore += Math.min(Math.round(incompleteRate * 0.6), 60);
+        if (completionPercentage < 100) {
+          riskFactors.push(`You have completed ${completed.length} of ${total} assigned training(s)`);
+        }
       }
-      const pendingCount = relevantAssignments.filter((a) => a.status === "ASSIGNED" || a.status === "IN_PROGRESS").length;
-      if (pendingCount > 0) {
-        riskFactors.push(`${pendingCount} training assignment(s) pending completion`);
+
+      if (overdue.length > 0) {
+        riskScore += Math.min(overdue.length * 10, 40);
+        riskFactors.push(`You have ${overdue.length} overdue training assignment(s)`);
       }
     }
 
     riskScore = Math.min(Math.round(riskScore), 100);
 
     let complianceStatus: "COMPLIANT" | "AT_RISK" | "NON_COMPLIANT" = "COMPLIANT";
-    if (riskScore > 50) complianceStatus = "NON_COMPLIANT";
-    else if (riskScore > 20) complianceStatus = "AT_RISK";
+    if (total === 0) {
+      complianceStatus = "AT_RISK";
+      if (isAdmin && activeStaff.length > 0) {
+        riskFactors.push("No training has been assigned yet");
+      } else if (!isAdmin) {
+        riskFactors.push("You have no training assignments yet");
+      }
+    } else if (completionPercentage === 100 && overdue.length === 0) {
+      complianceStatus = "COMPLIANT";
+    } else if (riskScore > 50) {
+      complianceStatus = "NON_COMPLIANT";
+    } else if (riskScore > 20) {
+      complianceStatus = "AT_RISK";
+    }
 
     const auditLog = await storage.getAuditEventsByOrg(orgId);
     const relevantAudit = isAdmin
