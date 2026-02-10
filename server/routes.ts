@@ -87,6 +87,10 @@ export async function registerRoutes(
       req.session.userId = user.id;
       req.session.orgId = user.orgId;
 
+      await new Promise<void>((resolve, reject) => {
+        req.session.save((err) => (err ? reject(err) : resolve()));
+      });
+
       await storage.createAuditEvent({
         orgId: user.orgId,
         actorUserId: user.id,
@@ -130,6 +134,10 @@ export async function registerRoutes(
 
       req.session.userId = user.id;
       req.session.orgId = org.id;
+
+      await new Promise<void>((resolve, reject) => {
+        req.session.save((err) => (err ? reject(err) : resolve()));
+      });
 
       const { passwordHash: _, ...safeUser } = user;
       res.json({ ...safeUser, orgName: org.name });
@@ -232,6 +240,78 @@ export async function registerRoutes(
 
     const { passwordHash, ...safeUser } = updated;
     res.json(safeUser);
+  });
+
+  app.patch("/api/staff/:id/reactivate", requireRole("OWNER", "OFFICE_ADMIN"), async (req, res) => {
+    const user = await storage.getUser(req.params.id);
+    if (!user || user.orgId !== req.session.orgId) {
+      return res.status(404).json({ message: "User not found" });
+    }
+    const updated = await storage.updateUser(req.params.id, {
+      isActive: true,
+      terminationDate: null,
+    });
+
+    await storage.createAuditEvent({
+      orgId: req.session.orgId!,
+      actorUserId: req.session.userId!,
+      type: "STAFF_REACTIVATED",
+      metadata: { name: user.name, email: user.email },
+    });
+
+    const { passwordHash, ...safeUser } = updated;
+    res.json(safeUser);
+  });
+
+  app.patch("/api/staff/:id", requireRole("OWNER", "OFFICE_ADMIN"), async (req, res) => {
+    try {
+      const editSchema = z.object({
+        name: z.string().min(1).optional(),
+        email: z.string().email().optional(),
+        role: z.enum(["OWNER", "OFFICE_ADMIN", "COMPLIANCE_OFFICER", "STAFF"]).optional(),
+        jobFunction: z.string().min(1).optional(),
+        hireDate: z.string().optional(),
+      });
+      const parsed = editSchema.parse(req.body);
+
+      const user = await storage.getUser(req.params.id);
+      if (!user || user.orgId !== req.session.orgId) {
+        return res.status(404).json({ message: "User not found" });
+      }
+
+      const actor = await storage.getUser(req.session.userId!);
+      if (parsed.role === "OWNER" && actor?.role !== "OWNER") {
+        return res.status(403).json({ message: "Only owners can assign the Owner role" });
+      }
+
+      if (parsed.email && parsed.email !== user.email) {
+        const existing = await storage.getUserByEmail(parsed.email);
+        if (existing) {
+          return res.status(400).json({ message: "Email already in use" });
+        }
+      }
+
+      const updateData: Record<string, any> = {};
+      if (parsed.name !== undefined) updateData.name = parsed.name;
+      if (parsed.email !== undefined) updateData.email = parsed.email;
+      if (parsed.role !== undefined) updateData.role = parsed.role;
+      if (parsed.jobFunction !== undefined) updateData.jobFunction = parsed.jobFunction;
+      if (parsed.hireDate !== undefined) updateData.hireDate = new Date(parsed.hireDate);
+
+      const updated = await storage.updateUser(req.params.id, updateData);
+
+      await storage.createAuditEvent({
+        orgId: req.session.orgId!,
+        actorUserId: req.session.userId!,
+        type: "STAFF_UPDATED",
+        metadata: { name: updated.name, email: updated.email },
+      });
+
+      const { passwordHash, ...safeUser } = updated;
+      res.json(safeUser);
+    } catch (err: any) {
+      res.status(400).json({ message: err.message });
+    }
   });
 
   // Module routes
@@ -402,53 +482,75 @@ export async function registerRoutes(
   // Dashboard
   app.get("/api/dashboard", requireAuth, async (req, res) => {
     const orgId = req.session.orgId!;
+    const userId = req.session.userId!;
+    const currentUser = await storage.getUser(userId);
+    if (!currentUser) {
+      return res.status(401).json({ message: "User not found" });
+    }
+    const isAdmin = currentUser.role === "OWNER" || currentUser.role === "OFFICE_ADMIN" || currentUser.role === "COMPLIANCE_OFFICER";
+
     const staff = await storage.getUsersByOrg(orgId);
-    const allAssignments = await storage.getAssignmentsByOrg(orgId);
-    const certs = await storage.getCertificatesByOrg(orgId);
     const org = await storage.getOrganization(orgId);
-    const auditLog = await storage.getAuditEventsByOrg(orgId);
+
+    const allOrgAssignments = await storage.getAssignmentsByOrg(orgId);
+    const relevantAssignments = isAdmin
+      ? allOrgAssignments
+      : allOrgAssignments.filter((a) => a.userId === userId);
+
+    const certs = await storage.getCertificatesByOrg(orgId);
+    const relevantCerts = isAdmin
+      ? certs
+      : certs.filter((c) => c.userId === userId);
 
     const activeStaff = staff.filter((s) => s.isActive);
-    const completed = allAssignments.filter((a) => a.status === "COMPLETED");
-    const overdue = allAssignments.filter((a) => a.status === "OVERDUE");
-    const inProgress = allAssignments.filter((a) => a.status === "IN_PROGRESS");
-    const total = allAssignments.length;
+    const completed = relevantAssignments.filter((a) => a.status === "COMPLETED");
+    const overdue = relevantAssignments.filter((a) => a.status === "OVERDUE");
+    const inProgress = relevantAssignments.filter((a) => a.status === "IN_PROGRESS");
+    const total = relevantAssignments.length;
     const completionPercentage = total > 0 ? Math.round((completed.length / total) * 100) : 0;
 
-    // Risk score calculation
     let riskScore = 0;
     const riskFactors: string[] = [];
 
-    const overduePercent = activeStaff.length > 0 ? (overdue.length / allAssignments.length) * 100 : 0;
-    if (overduePercent > 0) {
-      riskScore += Math.min(overduePercent * 2, 40);
-      riskFactors.push(`${overdue.length} training assignment(s) are overdue`);
-    }
+    if (isAdmin) {
+      const overduePercent = allOrgAssignments.length > 0 ? (overdue.length / allOrgAssignments.length) * 100 : 0;
+      if (overduePercent > 0) {
+        riskScore += Math.min(overduePercent * 2, 40);
+        riskFactors.push(`${overdue.length} training assignment(s) are overdue`);
+      }
 
-    if (!org?.complianceOfficerUserId) {
-      riskScore += 15;
-      riskFactors.push("No Compliance Officer designated for the practice");
-    }
+      if (!org?.complianceOfficerUserId) {
+        riskScore += 15;
+        riskFactors.push("No Compliance Officer designated for the practice");
+      }
 
-    const staffWithoutAssignments = activeStaff.filter(
-      (s) => !allAssignments.some((a) => a.userId === s.id)
-    );
-    if (staffWithoutAssignments.length > 0) {
-      riskScore += Math.min(staffWithoutAssignments.length * 5, 20);
-      riskFactors.push(`${staffWithoutAssignments.length} staff member(s) have no training assignments`);
-    }
+      const staffWithoutAssignments = activeStaff.filter(
+        (s) => !allOrgAssignments.some((a) => a.userId === s.id)
+      );
+      if (staffWithoutAssignments.length > 0) {
+        riskScore += Math.min(staffWithoutAssignments.length * 5, 20);
+        riskFactors.push(`${staffWithoutAssignments.length} staff member(s) have no training assignments`);
+      }
 
-    const missingAnnual = activeStaff.filter((s) => {
-      const userAssignments = allAssignments.filter((a) => a.userId === s.id && a.status === "COMPLETED");
-      const oneYearAgo = new Date();
-      oneYearAgo.setFullYear(oneYearAgo.getFullYear() - 1);
-      return userAssignments.length === 0 || !userAssignments.some((a) => a.updatedAt > oneYearAgo);
-    });
-    if (missingAnnual.length > 0 && activeStaff.length > 0) {
-      const percent = (missingAnnual.length / activeStaff.length) * 100;
-      riskScore += Math.min(percent * 0.25, 25);
-      if (missingAnnual.length > 0) {
+      const missingAnnual = activeStaff.filter((s) => {
+        const userAssignments = allOrgAssignments.filter((a) => a.userId === s.id && a.status === "COMPLETED");
+        const oneYearAgo = new Date();
+        oneYearAgo.setFullYear(oneYearAgo.getFullYear() - 1);
+        return userAssignments.length === 0 || !userAssignments.some((a) => a.updatedAt > oneYearAgo);
+      });
+      if (missingAnnual.length > 0 && activeStaff.length > 0) {
+        const percent = (missingAnnual.length / activeStaff.length) * 100;
+        riskScore += Math.min(percent * 0.25, 25);
         riskFactors.push(`${missingAnnual.length} staff member(s) may need annual refresher training`);
+      }
+    } else {
+      if (overdue.length > 0) {
+        riskScore += 40;
+        riskFactors.push(`You have ${overdue.length} overdue training assignment(s)`);
+      }
+      const pendingCount = relevantAssignments.filter((a) => a.status === "ASSIGNED" || a.status === "IN_PROGRESS").length;
+      if (pendingCount > 0) {
+        riskFactors.push(`${pendingCount} training assignment(s) pending completion`);
       }
     }
 
@@ -458,13 +560,33 @@ export async function registerRoutes(
     if (riskScore > 50) complianceStatus = "NON_COMPLIANT";
     else if (riskScore > 20) complianceStatus = "AT_RISK";
 
-    const recentActivity = auditLog.slice(0, 8).map((e) => ({
+    const auditLog = await storage.getAuditEventsByOrg(orgId);
+    const relevantAudit = isAdmin
+      ? auditLog.slice(0, 8)
+      : auditLog.filter((e) => e.actorUserId === userId).slice(0, 8);
+
+    const recentActivity = relevantAudit.map((e) => ({
       type: e.type.replace(/_/g, " "),
       description: e.metadata ? Object.values(e.metadata as Record<string, any>).join(" - ") : "",
       date: new Date(e.createdAt).toLocaleDateString(),
     }));
 
+    const modules = await storage.getAllModules();
+
+    const myAssignments = isAdmin ? undefined : relevantAssignments.map((a) => {
+      const mod = modules.find((m) => m.id === a.moduleTemplateId);
+      return {
+        id: a.id,
+        moduleTitle: mod?.title || "Unknown",
+        track: mod?.track || "",
+        status: a.status,
+        dueDate: a.dueDate ? a.dueDate.toISOString() : null,
+        moduleId: a.moduleTemplateId,
+      };
+    });
+
     res.json({
+      role: currentUser?.role,
       complianceStatus,
       riskScore,
       riskFactors,
@@ -474,9 +596,10 @@ export async function registerRoutes(
       completedAssignments: completed.length,
       overdueAssignments: overdue.length,
       inProgressAssignments: inProgress.length,
-      certificatesIssued: certs.length,
+      certificatesIssued: relevantCerts.length,
       completionPercentage,
       recentActivity,
+      myAssignments,
     });
   });
 
