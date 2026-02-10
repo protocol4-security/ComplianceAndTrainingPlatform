@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useLocation, Link } from "wouter";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -15,7 +15,7 @@ import { useToast } from "@/hooks/use-toast";
 type SignupForm = z.infer<typeof signupSchema>;
 
 export default function SignupPage() {
-  const { signup } = useAuth();
+  const { signup, user, isLoading: authLoading } = useAuth();
   const [, setLocation] = useLocation();
   const { toast } = useToast();
   const [loading, setLoading] = useState(false);
@@ -24,6 +24,12 @@ export default function SignupPage() {
     resolver: zodResolver(signupSchema),
     defaultValues: { orgName: "", name: "", email: "", password: "" },
   });
+
+  useEffect(() => {
+    if (!authLoading && user) {
+      setLocation("/app");
+    }
+  }, [user, authLoading, setLocation]);
 
   const onSubmit = async (data: SignupForm) => {
     setLoading(true);
@@ -36,6 +42,18 @@ export default function SignupPage() {
       setLoading(false);
     }
   };
+
+  if (authLoading) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-background">
+        <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
+      </div>
+    );
+  }
+
+  if (user) {
+    return null;
+  }
 
   return (
     <div className="flex min-h-screen items-center justify-center bg-background p-4">
