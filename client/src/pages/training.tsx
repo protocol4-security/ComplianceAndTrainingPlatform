@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { assignTrainingSchema, assignByRoleSchema } from "@shared/schema";
+import { assignTrainingSchema, assignTrackSchema, assignByRoleSchema, assignTrackByRoleSchema } from "@shared/schema";
 import { z } from "zod";
 import { Link } from "wouter";
 import { Card, CardContent } from "@/components/ui/card";
@@ -25,7 +25,9 @@ import { useLocation } from "wouter";
 import type { ModuleTemplate, User } from "@shared/schema";
 
 type AssignForm = z.infer<typeof assignTrainingSchema>;
+type AssignTrackForm = z.infer<typeof assignTrackSchema>;
 type AssignByRoleForm = z.infer<typeof assignByRoleSchema>;
+type AssignTrackByRoleForm = z.infer<typeof assignTrackByRoleSchema>;
 
 interface MyTraining {
   id: string;
@@ -82,6 +84,8 @@ export default function TrainingPage() {
   const [, navigate] = useLocation();
   const [assignOpen, setAssignOpen] = useState(false);
   const [assignByRoleOpen, setAssignByRoleOpen] = useState(false);
+  const [assignMode, setAssignMode] = useState<"module" | "track">("module");
+  const [assignByRoleMode, setAssignByRoleMode] = useState<"module" | "track">("module");
   const isAdmin = user?.role === "OWNER" || user?.role === "OFFICE_ADMIN" || user?.role === "COMPLIANCE_OFFICER";
 
   const assignAtHireMutation = useMutation({
@@ -124,9 +128,19 @@ export default function TrainingPage() {
     defaultValues: { userIds: [], moduleTemplateId: "", dueDate: "" },
   });
 
+  const trackForm = useForm<AssignTrackForm>({
+    resolver: zodResolver(assignTrackSchema),
+    defaultValues: { userIds: [], track: "", dueDate: "" },
+  });
+
   const roleForm = useForm<AssignByRoleForm>({
     resolver: zodResolver(assignByRoleSchema),
     defaultValues: { jobFunction: "Dentist", moduleTemplateId: "", dueDate: "" },
+  });
+
+  const roleTrackForm = useForm<AssignTrackByRoleForm>({
+    resolver: zodResolver(assignTrackByRoleSchema),
+    defaultValues: { jobFunction: "Dentist", track: "", dueDate: "" },
   });
 
   const assignMutation = useMutation({
@@ -139,6 +153,26 @@ export default function TrainingPage() {
       setAssignOpen(false);
       form.reset();
       toast({ title: "Training assigned successfully" });
+    },
+    onError: (err: any) => {
+      toast({ variant: "destructive", title: "Failed", description: err.message });
+    },
+  });
+
+  const assignTrackMutation = useMutation({
+    mutationFn: async (data: AssignTrackForm) => {
+      const res = await apiRequest("POST", "/api/assignments/by-track", data);
+      return res.json();
+    },
+    onSuccess: (result) => {
+      queryClient.invalidateQueries({ queryKey: ["/api/assignments"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/dashboard"] });
+      setAssignOpen(false);
+      trackForm.reset();
+      toast({
+        title: "Track assigned successfully",
+        description: `${result.assigned} assignment(s) created across ${result.modules} module(s)${result.skipped > 0 ? `, ${result.skipped} already completed` : ""}`,
+      });
     },
     onError: (err: any) => {
       toast({ variant: "destructive", title: "Failed", description: err.message });
@@ -164,6 +198,28 @@ export default function TrainingPage() {
       toast({ variant: "destructive", title: "Failed", description: err.message });
     },
   });
+
+  const assignTrackByRoleMutation = useMutation({
+    mutationFn: async (data: AssignTrackByRoleForm) => {
+      const res = await apiRequest("POST", "/api/assignments/by-track-and-role", data);
+      return res.json();
+    },
+    onSuccess: (result) => {
+      queryClient.invalidateQueries({ queryKey: ["/api/assignments"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/dashboard"] });
+      setAssignByRoleOpen(false);
+      roleTrackForm.reset({ jobFunction: "Dentist", track: "", dueDate: "" });
+      toast({
+        title: "Track assigned by role",
+        description: `${result.assigned} assignment(s) created across ${result.modules} module(s)${result.skipped > 0 ? `, ${result.skipped} already completed` : ""}`,
+      });
+    },
+    onError: (err: any) => {
+      toast({ variant: "destructive", title: "Failed", description: err.message });
+    },
+  });
+
+  const availableTracks = getTrackTabs(modules, trackLabels);
 
   const jobRoleCounts = staff?.filter((s) => s.isActive).reduce((acc, s) => {
     const job = s.jobFunction || "Unknown";
@@ -368,7 +424,7 @@ export default function TrainingPage() {
         </div>
         {isAdmin && (
           <div className="flex flex-wrap items-center gap-2">
-            <Dialog open={assignByRoleOpen} onOpenChange={setAssignByRoleOpen}>
+            <Dialog open={assignByRoleOpen} onOpenChange={(open) => { setAssignByRoleOpen(open); if (!open) setAssignByRoleMode("module"); }}>
               <DialogTrigger asChild>
                 <Button variant="outline" data-testid="button-assign-by-role">
                   <Users className="mr-2 h-4 w-4" />
@@ -378,59 +434,116 @@ export default function TrainingPage() {
               <DialogContent className="max-w-md">
                 <DialogHeader>
                   <DialogTitle>Assign Training By Job Role</DialogTitle>
-                  <DialogDescription>Assign a training module to all active staff members with a specific job function.</DialogDescription>
+                  <DialogDescription>Assign training to all active staff with a specific job function.</DialogDescription>
                 </DialogHeader>
-                <Form {...roleForm}>
-                  <form onSubmit={roleForm.handleSubmit((v) => assignByRoleMutation.mutate(v))} className="space-y-4">
-                    <FormField control={roleForm.control} name="jobFunction" render={({ field }) => (
-                      <FormItem>
-                        <FormLabel>Job Role</FormLabel>
-                        <Select onValueChange={field.onChange} value={field.value}>
-                          <FormControl><SelectTrigger data-testid="select-role-job"><SelectValue placeholder="Select role" /></SelectTrigger></FormControl>
-                          <SelectContent>
-                            {["Dentist", "Hygienist", "Assistant", "Front Desk", "Office Manager"].map((job) => (
-                              <SelectItem key={job} value={job}>
-                                {job} ({jobRoleCounts[job] || 0} active)
-                              </SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
-                        <FormMessage />
-                      </FormItem>
-                    )} />
-                    <FormField control={roleForm.control} name="moduleTemplateId" render={({ field }) => (
-                      <FormItem>
-                        <FormLabel>Training Module</FormLabel>
-                        <Select onValueChange={field.onChange} value={field.value}>
-                          <FormControl><SelectTrigger data-testid="select-role-module"><SelectValue placeholder="Select module" /></SelectTrigger></FormControl>
-                          <SelectContent>
-                            {modules?.map((m) => (
-                              <SelectItem key={m.id} value={m.id}>{m.moduleTrack || m.track}: {m.title}</SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
-                        <FormMessage />
-                      </FormItem>
-                    )} />
-                    <FormField control={roleForm.control} name="dueDate" render={({ field }) => (
-                      <FormItem>
-                        <FormLabel>Due Date (optional)</FormLabel>
-                        <FormControl>
-                          <Input type="date" {...field} data-testid="input-role-due-date" />
-                        </FormControl>
-                        <FormMessage />
-                      </FormItem>
-                    )} />
-                    <Button type="submit" className="w-full" disabled={assignByRoleMutation.isPending} data-testid="button-submit-role-assign">
-                      {assignByRoleMutation.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                      Assign to All in Role
-                    </Button>
-                  </form>
-                </Form>
+                <Tabs value={assignByRoleMode} onValueChange={(v) => setAssignByRoleMode(v as "module" | "track")} className="w-full">
+                  <TabsList className="w-full">
+                    <TabsTrigger value="module" className="flex-1" data-testid="tab-role-module">Single Module</TabsTrigger>
+                    <TabsTrigger value="track" className="flex-1" data-testid="tab-role-track">Entire Track</TabsTrigger>
+                  </TabsList>
+                  <TabsContent value="module">
+                    <Form {...roleForm}>
+                      <form onSubmit={roleForm.handleSubmit((v) => assignByRoleMutation.mutate(v))} className="space-y-4">
+                        <FormField control={roleForm.control} name="jobFunction" render={({ field }) => (
+                          <FormItem>
+                            <FormLabel>Job Role</FormLabel>
+                            <Select onValueChange={field.onChange} value={field.value}>
+                              <FormControl><SelectTrigger data-testid="select-role-job"><SelectValue placeholder="Select role" /></SelectTrigger></FormControl>
+                              <SelectContent>
+                                {["Dentist", "Hygienist", "Assistant", "Front Desk", "Office Manager"].map((job) => (
+                                  <SelectItem key={job} value={job}>
+                                    {job} ({jobRoleCounts[job] || 0} active)
+                                  </SelectItem>
+                                ))}
+                              </SelectContent>
+                            </Select>
+                            <FormMessage />
+                          </FormItem>
+                        )} />
+                        <FormField control={roleForm.control} name="moduleTemplateId" render={({ field }) => (
+                          <FormItem>
+                            <FormLabel>Training Module</FormLabel>
+                            <Select onValueChange={field.onChange} value={field.value}>
+                              <FormControl><SelectTrigger data-testid="select-role-module"><SelectValue placeholder="Select module" /></SelectTrigger></FormControl>
+                              <SelectContent>
+                                {modules?.map((m) => (
+                                  <SelectItem key={m.id} value={m.id}>{m.moduleTrack || m.track}: {m.title}</SelectItem>
+                                ))}
+                              </SelectContent>
+                            </Select>
+                            <FormMessage />
+                          </FormItem>
+                        )} />
+                        <FormField control={roleForm.control} name="dueDate" render={({ field }) => (
+                          <FormItem>
+                            <FormLabel>Due Date (optional)</FormLabel>
+                            <FormControl>
+                              <Input type="date" {...field} data-testid="input-role-due-date" />
+                            </FormControl>
+                            <FormMessage />
+                          </FormItem>
+                        )} />
+                        <Button type="submit" className="w-full" disabled={assignByRoleMutation.isPending} data-testid="button-submit-role-assign">
+                          {assignByRoleMutation.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                          Assign Module to Role
+                        </Button>
+                      </form>
+                    </Form>
+                  </TabsContent>
+                  <TabsContent value="track">
+                    <Form {...roleTrackForm}>
+                      <form onSubmit={roleTrackForm.handleSubmit((v) => assignTrackByRoleMutation.mutate(v))} className="space-y-4">
+                        <FormField control={roleTrackForm.control} name="jobFunction" render={({ field }) => (
+                          <FormItem>
+                            <FormLabel>Job Role</FormLabel>
+                            <Select onValueChange={field.onChange} value={field.value}>
+                              <FormControl><SelectTrigger data-testid="select-role-track-job"><SelectValue placeholder="Select role" /></SelectTrigger></FormControl>
+                              <SelectContent>
+                                {["Dentist", "Hygienist", "Assistant", "Front Desk", "Office Manager"].map((job) => (
+                                  <SelectItem key={job} value={job}>
+                                    {job} ({jobRoleCounts[job] || 0} active)
+                                  </SelectItem>
+                                ))}
+                              </SelectContent>
+                            </Select>
+                            <FormMessage />
+                          </FormItem>
+                        )} />
+                        <FormField control={roleTrackForm.control} name="track" render={({ field }) => (
+                          <FormItem>
+                            <FormLabel>Training Track</FormLabel>
+                            <Select onValueChange={field.onChange} value={field.value}>
+                              <FormControl><SelectTrigger data-testid="select-role-track"><SelectValue placeholder="Select track" /></SelectTrigger></FormControl>
+                              <SelectContent>
+                                {availableTracks.map((t) => (
+                                  <SelectItem key={t} value={t}>{t} ({getModulesForTrack(modules, t).length} modules)</SelectItem>
+                                ))}
+                              </SelectContent>
+                            </Select>
+                            <FormMessage />
+                          </FormItem>
+                        )} />
+                        <FormField control={roleTrackForm.control} name="dueDate" render={({ field }) => (
+                          <FormItem>
+                            <FormLabel>Due Date (optional)</FormLabel>
+                            <FormControl>
+                              <Input type="date" {...field} data-testid="input-role-track-due-date" />
+                            </FormControl>
+                            <FormMessage />
+                          </FormItem>
+                        )} />
+                        <Button type="submit" className="w-full" disabled={assignTrackByRoleMutation.isPending} data-testid="button-submit-role-track-assign">
+                          {assignTrackByRoleMutation.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                          Assign All in Track to Role
+                        </Button>
+                      </form>
+                    </Form>
+                  </TabsContent>
+                </Tabs>
               </DialogContent>
             </Dialog>
 
-            <Dialog open={assignOpen} onOpenChange={setAssignOpen}>
+            <Dialog open={assignOpen} onOpenChange={(open) => { setAssignOpen(open); if (!open) setAssignMode("module"); }}>
               <DialogTrigger asChild>
                 <Button data-testid="button-assign-training">
                   <Send className="mr-2 h-4 w-4" />
@@ -440,71 +553,144 @@ export default function TrainingPage() {
               <DialogContent className="max-w-md">
                 <DialogHeader>
                   <DialogTitle>Assign Training</DialogTitle>
-                  <DialogDescription>Select individual staff members to assign training to.</DialogDescription>
+                  <DialogDescription>Select staff members to assign training to.</DialogDescription>
                 </DialogHeader>
-                <Form {...form}>
-                  <form onSubmit={form.handleSubmit((v) => assignMutation.mutate(v))} className="space-y-4">
-                    <FormField control={form.control} name="moduleTemplateId" render={({ field }) => (
-                      <FormItem>
-                        <FormLabel>Training Module</FormLabel>
-                        <Select onValueChange={field.onChange} value={field.value}>
-                          <FormControl><SelectTrigger data-testid="select-assign-module"><SelectValue placeholder="Select module" /></SelectTrigger></FormControl>
-                          <SelectContent>
-                            {modules?.map((m) => (
-                              <SelectItem key={m.id} value={m.id}>{m.moduleTrack || m.track}: {m.title}</SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
-                        <FormMessage />
-                      </FormItem>
-                    )} />
-                    <FormField control={form.control} name="userIds" render={() => (
-                      <FormItem>
-                        <FormLabel>Staff Members</FormLabel>
-                        <div className="max-h-40 space-y-2 overflow-y-auto rounded-md border p-3">
-                          {staff?.filter((s) => s.isActive).map((s) => (
-                            <FormField
-                              key={s.id}
-                              control={form.control}
-                              name="userIds"
-                              render={({ field }) => (
-                                <div className="flex items-center gap-2">
-                                  <Checkbox
-                                    checked={field.value?.includes(s.id)}
-                                    onCheckedChange={(checked) => {
-                                      const current = field.value || [];
-                                      field.onChange(
-                                        checked
-                                          ? [...current, s.id]
-                                          : current.filter((id: string) => id !== s.id)
-                                      );
-                                    }}
-                                    data-testid={`checkbox-staff-${s.id}`}
-                                  />
-                                  <span className="text-sm">{s.name} ({s.jobFunction})</span>
-                                </div>
-                              )}
-                            />
-                          ))}
-                        </div>
-                        <FormMessage />
-                      </FormItem>
-                    )} />
-                    <FormField control={form.control} name="dueDate" render={({ field }) => (
-                      <FormItem>
-                        <FormLabel>Due Date (optional)</FormLabel>
-                        <FormControl>
-                          <Input type="date" {...field} data-testid="input-due-date" />
-                        </FormControl>
-                        <FormMessage />
-                      </FormItem>
-                    )} />
-                    <Button type="submit" className="w-full" disabled={assignMutation.isPending} data-testid="button-submit-assign">
-                      {assignMutation.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                      Assign Training
-                    </Button>
-                  </form>
-                </Form>
+                <Tabs value={assignMode} onValueChange={(v) => setAssignMode(v as "module" | "track")} className="w-full">
+                  <TabsList className="w-full">
+                    <TabsTrigger value="module" className="flex-1" data-testid="tab-assign-module">Single Module</TabsTrigger>
+                    <TabsTrigger value="track" className="flex-1" data-testid="tab-assign-track">Entire Track</TabsTrigger>
+                  </TabsList>
+                  <TabsContent value="module">
+                    <Form {...form}>
+                      <form onSubmit={form.handleSubmit((v) => assignMutation.mutate(v))} className="space-y-4">
+                        <FormField control={form.control} name="moduleTemplateId" render={({ field }) => (
+                          <FormItem>
+                            <FormLabel>Training Module</FormLabel>
+                            <Select onValueChange={field.onChange} value={field.value}>
+                              <FormControl><SelectTrigger data-testid="select-assign-module"><SelectValue placeholder="Select module" /></SelectTrigger></FormControl>
+                              <SelectContent>
+                                {modules?.map((m) => (
+                                  <SelectItem key={m.id} value={m.id}>{m.moduleTrack || m.track}: {m.title}</SelectItem>
+                                ))}
+                              </SelectContent>
+                            </Select>
+                            <FormMessage />
+                          </FormItem>
+                        )} />
+                        <FormField control={form.control} name="userIds" render={() => (
+                          <FormItem>
+                            <FormLabel>Staff Members</FormLabel>
+                            <div className="max-h-40 space-y-2 overflow-y-auto rounded-md border p-3">
+                              {staff?.filter((s) => s.isActive).map((s) => (
+                                <FormField
+                                  key={s.id}
+                                  control={form.control}
+                                  name="userIds"
+                                  render={({ field }) => (
+                                    <div className="flex items-center gap-2">
+                                      <Checkbox
+                                        checked={field.value?.includes(s.id)}
+                                        onCheckedChange={(checked) => {
+                                          const current = field.value || [];
+                                          field.onChange(
+                                            checked
+                                              ? [...current, s.id]
+                                              : current.filter((id: string) => id !== s.id)
+                                          );
+                                        }}
+                                        data-testid={`checkbox-staff-${s.id}`}
+                                      />
+                                      <span className="text-sm">{s.name} ({s.jobFunction})</span>
+                                    </div>
+                                  )}
+                                />
+                              ))}
+                            </div>
+                            <FormMessage />
+                          </FormItem>
+                        )} />
+                        <FormField control={form.control} name="dueDate" render={({ field }) => (
+                          <FormItem>
+                            <FormLabel>Due Date (optional)</FormLabel>
+                            <FormControl>
+                              <Input type="date" {...field} data-testid="input-due-date" />
+                            </FormControl>
+                            <FormMessage />
+                          </FormItem>
+                        )} />
+                        <Button type="submit" className="w-full" disabled={assignMutation.isPending} data-testid="button-submit-assign">
+                          {assignMutation.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                          Assign Module
+                        </Button>
+                      </form>
+                    </Form>
+                  </TabsContent>
+                  <TabsContent value="track">
+                    <Form {...trackForm}>
+                      <form onSubmit={trackForm.handleSubmit((v) => assignTrackMutation.mutate(v))} className="space-y-4">
+                        <FormField control={trackForm.control} name="track" render={({ field }) => (
+                          <FormItem>
+                            <FormLabel>Training Track</FormLabel>
+                            <Select onValueChange={field.onChange} value={field.value}>
+                              <FormControl><SelectTrigger data-testid="select-assign-track"><SelectValue placeholder="Select track" /></SelectTrigger></FormControl>
+                              <SelectContent>
+                                {availableTracks.map((t) => (
+                                  <SelectItem key={t} value={t}>{t} ({getModulesForTrack(modules, t).length} modules)</SelectItem>
+                                ))}
+                              </SelectContent>
+                            </Select>
+                            <FormMessage />
+                          </FormItem>
+                        )} />
+                        <FormField control={trackForm.control} name="userIds" render={() => (
+                          <FormItem>
+                            <FormLabel>Staff Members</FormLabel>
+                            <div className="max-h-40 space-y-2 overflow-y-auto rounded-md border p-3">
+                              {staff?.filter((s) => s.isActive).map((s) => (
+                                <FormField
+                                  key={s.id}
+                                  control={trackForm.control}
+                                  name="userIds"
+                                  render={({ field }) => (
+                                    <div className="flex items-center gap-2">
+                                      <Checkbox
+                                        checked={field.value?.includes(s.id)}
+                                        onCheckedChange={(checked) => {
+                                          const current = field.value || [];
+                                          field.onChange(
+                                            checked
+                                              ? [...current, s.id]
+                                              : current.filter((id: string) => id !== s.id)
+                                          );
+                                        }}
+                                        data-testid={`checkbox-track-staff-${s.id}`}
+                                      />
+                                      <span className="text-sm">{s.name} ({s.jobFunction})</span>
+                                    </div>
+                                  )}
+                                />
+                              ))}
+                            </div>
+                            <FormMessage />
+                          </FormItem>
+                        )} />
+                        <FormField control={trackForm.control} name="dueDate" render={({ field }) => (
+                          <FormItem>
+                            <FormLabel>Due Date (optional)</FormLabel>
+                            <FormControl>
+                              <Input type="date" {...field} data-testid="input-track-due-date" />
+                            </FormControl>
+                            <FormMessage />
+                          </FormItem>
+                        )} />
+                        <Button type="submit" className="w-full" disabled={assignTrackMutation.isPending} data-testid="button-submit-track-assign">
+                          {assignTrackMutation.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                          Assign All in Track
+                        </Button>
+                      </form>
+                    </Form>
+                  </TabsContent>
+                </Tabs>
               </DialogContent>
             </Dialog>
           </div>

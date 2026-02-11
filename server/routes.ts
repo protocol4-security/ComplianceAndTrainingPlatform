@@ -7,7 +7,7 @@ import path from "path";
 import fs from "fs";
 import { storage } from "./storage";
 import { seedDatabase, ensureYearlyTaskInstances } from "./seed";
-import { loginSchema, signupSchema, inviteStaffSchema, assignTrainingSchema, assignByRoleSchema, changePasswordSchema, resetPasswordSchema, createCustomModuleSchema, updateCustomModuleSchema, createQuizQuestionSchema, updateQuizQuestionSchema, createTrackLabelSchema } from "@shared/schema";
+import { loginSchema, signupSchema, inviteStaffSchema, assignTrainingSchema, assignTrackSchema, assignByRoleSchema, assignTrackByRoleSchema, changePasswordSchema, resetPasswordSchema, createCustomModuleSchema, updateCustomModuleSchema, createQuizQuestionSchema, updateQuizQuestionSchema, createTrackLabelSchema } from "@shared/schema";
 import { z } from "zod";
 import connectPgSimple from "connect-pg-simple";
 import { pool } from "./db";
@@ -982,6 +982,102 @@ export async function registerRoutes(
       });
 
       res.json({ assigned: created.length, skipped, total: targetUsers.length });
+    } catch (err: any) {
+      res.status(400).json({ message: err.message });
+    }
+  });
+
+  app.post("/api/assignments/by-track", requireRole("OWNER", "OFFICE_ADMIN", "COMPLIANCE_OFFICER"), async (req, res) => {
+    try {
+      const data = assignTrackSchema.parse(req.body);
+      const allModules = await storage.getPublishedModulesForOrg(req.session.orgId!);
+      const trackModules = allModules.filter(m => (m.moduleTrack || m.track) === data.track);
+
+      if (trackModules.length === 0) {
+        return res.status(400).json({ message: `No published modules found for track "${data.track}"` });
+      }
+
+      let created = 0;
+      let skipped = 0;
+
+      for (const userId of data.userIds) {
+        const user = await storage.getUser(userId);
+        if (!user || user.orgId !== req.session.orgId) continue;
+
+        for (const mod of trackModules) {
+          const existing = await storage.getAssignmentByUserAndModule(userId, mod.id);
+          if (existing && existing.status === "COMPLETED") { skipped++; continue; }
+          if (existing) continue;
+
+          await storage.createAssignment({
+            orgId: req.session.orgId!,
+            userId,
+            moduleTemplateId: mod.id,
+            dueDate: data.dueDate ? new Date(data.dueDate) : null,
+            status: "NOT_STARTED",
+          });
+          created++;
+        }
+      }
+
+      await storage.createAuditEvent({
+        orgId: req.session.orgId!,
+        actorUserId: req.session.userId!,
+        type: "ASSIGNMENT_CREATED",
+        metadata: { track: data.track, modulesInTrack: trackModules.length, usersSelected: data.userIds.length, assigned: created, skipped },
+      });
+
+      res.json({ assigned: created, skipped, modules: trackModules.length, users: data.userIds.length });
+    } catch (err: any) {
+      res.status(400).json({ message: err.message });
+    }
+  });
+
+  app.post("/api/assignments/by-track-and-role", requireRole("OWNER", "OFFICE_ADMIN", "COMPLIANCE_OFFICER"), async (req, res) => {
+    try {
+      const data = assignTrackByRoleSchema.parse(req.body);
+      const staff = await storage.getUsersByOrg(req.session.orgId!);
+      const targetUsers = staff.filter(s => s.isActive && s.jobFunction === data.jobFunction);
+
+      if (targetUsers.length === 0) {
+        return res.status(400).json({ message: `No active staff with job function "${data.jobFunction}"` });
+      }
+
+      const allModules = await storage.getPublishedModulesForOrg(req.session.orgId!);
+      const trackModules = allModules.filter(m => (m.moduleTrack || m.track) === data.track);
+
+      if (trackModules.length === 0) {
+        return res.status(400).json({ message: `No published modules found for track "${data.track}"` });
+      }
+
+      let created = 0;
+      let skipped = 0;
+
+      for (const user of targetUsers) {
+        for (const mod of trackModules) {
+          const existing = await storage.getAssignmentByUserAndModule(user.id, mod.id);
+          if (existing && existing.status === "COMPLETED") { skipped++; continue; }
+          if (existing) continue;
+
+          await storage.createAssignment({
+            orgId: req.session.orgId!,
+            userId: user.id,
+            moduleTemplateId: mod.id,
+            dueDate: data.dueDate ? new Date(data.dueDate) : null,
+            status: "NOT_STARTED",
+          });
+          created++;
+        }
+      }
+
+      await storage.createAuditEvent({
+        orgId: req.session.orgId!,
+        actorUserId: req.session.userId!,
+        type: "ASSIGNMENT_BY_ROLE",
+        metadata: { track: data.track, jobFunction: data.jobFunction, modulesInTrack: trackModules.length, assigned: created, skipped },
+      });
+
+      res.json({ assigned: created, skipped, total: targetUsers.length, modules: trackModules.length });
     } catch (err: any) {
       res.status(400).json({ message: err.message });
     }

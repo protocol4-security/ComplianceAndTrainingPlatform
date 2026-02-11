@@ -254,9 +254,21 @@ export const assignTrainingSchema = z.object({
   dueDate: z.string().optional(),
 });
 
+export const assignTrackSchema = z.object({
+  userIds: z.array(z.string()).min(1, "Select at least one staff member"),
+  track: z.string().min(1, "Select a track"),
+  dueDate: z.string().optional(),
+});
+
 export const assignByRoleSchema = z.object({
   jobFunction: z.enum(["Dentist", "Hygienist", "Assistant", "Front Desk", "Office Manager"]),
   moduleTemplateId: z.string().min(1, "Select a module"),
+  dueDate: z.string().optional(),
+});
+
+export const assignTrackByRoleSchema = z.object({
+  jobFunction: z.enum(["Dentist", "Hygienist", "Assistant", "Front Desk", "Office Manager"]),
+  track: z.string().min(1, "Select a track"),
   dueDate: z.string().optional(),
 });
 
