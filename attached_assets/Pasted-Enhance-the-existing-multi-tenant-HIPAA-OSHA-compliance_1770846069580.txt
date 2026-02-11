@@ -1,0 +1,309 @@
+Enhance the existing multi-tenant HIPAA/OSHA compliance SaaS with full email-based authentication workflows, 2FA, bulk upload provisioning, and training notification emails.
+
+STACK
+- Next.js App Router + TypeScript
+- Prisma + Postgres
+- Multi-tenant (orgId scoping everywhere)
+- Auth.js or custom credentials auth already implemented
+- shadcn UI
+- Twilio SendGrid for email
+- Twilio Verify for 2FA
+
+=====================================================
+SECTION 1: ENVIRONMENT VARIABLES
+=====================================================
+
+Add required environment variables:
+
+SENDGRID_API_KEY
+SENDGRID_FROM_EMAIL
+APP_BASE_URL
+
+TWILIO_ACCOUNT_SID
+TWILIO_AUTH_TOKEN
+TWILIO_VERIFY_SERVICE_SID
+
+=====================================================
+SECTION 2: EMAIL SERVICE (SendGrid)
+=====================================================
+
+Create /src/lib/email.ts:
+
+sendEmail({
+  to,
+  subject,
+  html,
+  text
+})
+
+- Uses @sendgrid/mail
+- If SENDGRID_API_KEY missing, log to console (dev mode)
+- Never throw errors that break main transaction
+- Log failures
+
+Create /src/lib/notifications.ts with functions:
+
+sendUserInviteEmail(...)
+sendTempPasswordEmail(...)
+sendPasswordResetEmail(...)
+sendModuleAssignedEmail(...)
+sendTrackAssignedEmail(...)
+sendModuleCompletedEmail(...)
+sendTrackCompletedEmail(...)
+
+Each sends both HTML + text versions.
+
+=====================================================
+SECTION 3: AUTH DATA MODELS (Prisma)
+=====================================================
+
+Add/Update models:
+
+User:
+  mustChangePassword Boolean default false
+  twoFactorEnabled Boolean default false
+  twoFactorChannel Enum('EMAIL','SMS','TOTP') default 'EMAIL'
+  inviteStatus Enum('ACTIVE','PENDING') default 'PENDING'
+  invitedAt DateTime?
+  invitedByUserId String?
+  require2FA Boolean (org-level override handled separately)
+
+InviteToken:
+  id
+  orgId
+  userId
+  tokenHash
+  expiresAt
+  usedAt?
+  createdAt
+
+PasswordResetToken:
+  id
+  orgId
+  userId
+  tokenHash
+  expiresAt
+  usedAt?
+  createdAt
+
+PendingLogin:
+  id
+  orgId
+  userId
+  expiresAt
+  createdAt
+
+EmailJob:
+  id
+  orgId
+  type
+  toEmail
+  payloadJson
+  status Enum('PENDING','SENT','FAILED')
+  attempts Int default 0
+  lastError?
+  createdAt
+  sentAt?
+
+BulkImport:
+  id
+  orgId
+  createdByUserId
+  mode Enum('INVITE_LINK','TEMP_PASSWORD')
+  sendEmailsNow Boolean
+  createdAt
+
+BulkImportRowResult:
+  id
+  bulkImportId
+  rowNumber
+  email
+  status Enum('CREATED','UPDATED','SKIPPED','FAILED')
+  message
+  createdAt
+
+=====================================================
+SECTION 4: PASSWORD RESET / RECOVERY
+=====================================================
+
+Public routes:
+- /forgot-password
+- /reset-password
+
+Flow:
+- Forgot password creates PasswordResetToken (1 hour expiry)
+- Email reset link
+- Reset page validates token (hash, not expired, not used)
+- On success:
+  - update password hash
+  - mark token used
+  - mustChangePassword=false
+- Log audit events
+
+Never reveal whether email exists.
+
+=====================================================
+SECTION 5: INVITE FLOW (SECURE DEFAULT)
+=====================================================
+
+Default provisioning mode: INVITE_LINK
+
+When user is added individually OR via bulk:
+
+- Create user with inviteStatus=PENDING
+- Generate InviteToken (7 day expiry)
+- Enqueue EmailJob: sendUserInviteEmail
+
+Public route:
+- /accept-invite?token=...
+
+Flow:
+- Validate token (hash, not expired, not used)
+- Prompt user to set password
+- If org.require2FA=true → immediately enable 2FA flow after password set
+- Set inviteStatus=ACTIVE
+- Mark token used
+- Log USER_INVITE_ACCEPTED
+
+=====================================================
+SECTION 6: TEMP PASSWORD MODE (OPTIONAL)
+=====================================================
+
+If provisioning mode is TEMP_PASSWORD:
+
+- Generate secure random password
+- Store hashed
+- Set inviteStatus=ACTIVE
+- Set mustChangePassword=true
+- Enqueue EmailJob: sendTempPasswordEmail
+
+On first login:
+- Redirect to /app/change-password
+- Block access until changed
+
+=====================================================
+SECTION 7: BULK UPLOAD INTEGRATION
+=====================================================
+
+Route:
+- /app/staff/bulk
+
+Admin selects:
+- Provisioning mode:
+  - INVITE_LINK (default)
+  - TEMP_PASSWORD
+- Send emails now? (boolean)
+
+Import process:
+- Create BulkImport record
+- Process rows individually
+- For each:
+  - Validate data
+  - If exists:
+    - skip or update depending on admin checkbox
+  - If new:
+    - Create user using selected provisioning mode
+    - If sendEmailsNow=false:
+        create EmailJob but do not process yet
+- Create BulkImportRowResult entries
+
+Add:
+- “Send Pending Emails” button on import detail page
+- Process EmailJobs in batches (50 at a time)
+
+Audit:
+- BULK_IMPORT_CREATED
+- USER_INVITE_CREATED
+- TEMP_PASSWORD_ISSUED
+- USER_INVITE_SENT
+- BULK_EMAIL_SEND_FAILED
+
+=====================================================
+SECTION 8: 2FA (Twilio Verify – Email OTP)
+=====================================================
+
+Login flow modification:
+
+After correct email/password:
+- If user.twoFactorEnabled OR org.require2FA=true:
+  - Create PendingLogin (10 min expiry)
+  - Call Twilio Verify to send email OTP
+  - Redirect to /verify-2fa?pending=...
+
+Route:
+- /verify-2fa
+
+On submit:
+- Verify code with Twilio
+- If approved:
+    finalize login
+    delete PendingLogin
+    log TWOFA_VERIFIED
+- If failed:
+    increment attempt counter
+    block after 10 attempts
+
+Rate limits:
+- Max 3 OTP sends per 10 min per user
+- Max 10 verify attempts per pending login
+
+Settings page:
+- /app/security
+  - Enable/disable 2FA
+  - Show current status
+
+=====================================================
+SECTION 9: EMAIL NOTIFICATIONS (TRAINING EVENTS)
+=====================================================
+
+When:
+- Module assigned → enqueue sendModuleAssignedEmail
+- Track assigned → enqueue sendTrackAssignedEmail
+- Module completed → enqueue sendModuleCompletedEmail
+- Track completed → enqueue sendTrackCompletedEmail
+
+Email content must include:
+- Org name
+- Module/Track title
+- Due date (if applicable)
+- Completion date + certificate link (for completions)
+
+Do not block assignment/completion if email fails.
+
+=====================================================
+SECTION 10: ORG SETTINGS
+=====================================================
+
+Add to Organization model:
+  require2FA Boolean default false
+  inviteExpiryDays Int default 7
+
+=====================================================
+SECTION 11: SECURITY REQUIREMENTS
+=====================================================
+
+- Hash all tokens in DB
+- Never store raw tokens
+- Enforce orgId validation on all flows
+- No user enumeration
+- Do not expose whether email exists in forgot password
+- Email failures must not break primary logic
+- Log all auth-related actions in AuditEvent
+
+=====================================================
+SECTION 12: DELIVERABLES
+=====================================================
+
+Provide:
+- Prisma migrations
+- Updated auth flow
+- Invite + bulk provisioning system
+- 2FA integration
+- Email job queue processing
+- Updated login pages
+- Updated bulk import UI
+- Updated README with:
+  - Required env vars
+  - SendGrid setup
+  - Twilio Verify setup
+  - Dev testing instructions
