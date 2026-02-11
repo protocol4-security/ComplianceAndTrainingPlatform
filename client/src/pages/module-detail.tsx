@@ -20,6 +20,7 @@ import {
   Award,
   RotateCcw,
 } from "lucide-react";
+import ReactMarkdown from "react-markdown";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest } from "@/lib/queryClient";
 import { useAuth } from "@/lib/auth";
@@ -131,7 +132,7 @@ export default function ModuleDetailPage() {
         <>
           <Card>
             <CardContent className="prose prose-sm dark:prose-invert max-w-none p-6">
-              <div dangerouslySetInnerHTML={{ __html: mod.contentMarkdown }} />
+              <ReactMarkdown>{mod.contentMarkdown}</ReactMarkdown>
             </CardContent>
           </Card>
 

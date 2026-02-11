@@ -20,6 +20,7 @@ import {
   Save, Loader2, ArrowLeft, Send, Archive, Copy, Plus, Trash2, Eye, Pencil,
   CheckCircle, AlertTriangle, FileText, HelpCircle,
 } from "lucide-react";
+import ReactMarkdown from "react-markdown";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest } from "@/lib/queryClient";
 import type { ModuleTemplate, QuizQuestion } from "@shared/schema";
@@ -378,7 +379,7 @@ export default function BuilderEditPage() {
                 </Button>
               </CardHeader>
               <CardContent className="prose prose-sm dark:prose-invert max-w-none">
-                <div dangerouslySetInnerHTML={{ __html: mod.contentMarkdown }} />
+                <ReactMarkdown>{mod.contentMarkdown}</ReactMarkdown>
               </CardContent>
             </Card>
           )}
