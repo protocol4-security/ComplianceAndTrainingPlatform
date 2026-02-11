@@ -450,10 +450,14 @@ export async function registerRoutes(
   app.post("/api/builder/modules", requireRole("OWNER", "OFFICE_ADMIN", "COMPLIANCE_OFFICER"), async (req, res) => {
     try {
       const data = createCustomModuleSchema.parse(req.body);
+      const reservedTracks = ["HIPAA", "OSHA"];
+      if (reservedTracks.includes(data.moduleTrack.toUpperCase())) {
+        return res.status(400).json({ message: "HIPAA and OSHA tracks are reserved for library modules and cannot be used for custom modules." });
+      }
       const mod = await storage.createModule({
         orgId: req.session.orgId!,
         source: "CUSTOM",
-        track: data.moduleTrack === "OSHA" ? "OSHA" : "HIPAA",
+        track: "HIPAA",
         moduleTrack: data.moduleTrack,
         title: data.title,
         version: "1.0",
@@ -584,11 +588,15 @@ export async function registerRoutes(
       }
 
       const data = updateCustomModuleSchema.parse(req.body);
+      const reservedTracks = ["HIPAA", "OSHA"];
+      if (data.moduleTrack !== undefined && reservedTracks.includes(data.moduleTrack.toUpperCase())) {
+        return res.status(400).json({ message: "HIPAA and OSHA tracks are reserved for library modules." });
+      }
       const updateData: Record<string, any> = {};
       if (data.title !== undefined) updateData.title = data.title;
       if (data.moduleTrack !== undefined) {
         updateData.moduleTrack = data.moduleTrack;
-        updateData.track = data.moduleTrack === "OSHA" ? "OSHA" : "HIPAA";
+        updateData.track = "HIPAA";
       }
       if (data.estMinutes !== undefined) updateData.estMinutes = data.estMinutes;
       if (data.contentMarkdown !== undefined) updateData.contentMarkdown = data.contentMarkdown;

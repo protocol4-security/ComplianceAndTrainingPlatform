@@ -58,7 +58,7 @@ export default function BuilderEditPage() {
   });
 
   const { data: customTracks } = useQuery<TrackLabel[]>({ queryKey: ["/api/builder/tracks"] });
-  const allTrackOptions = ["HIPAA", "OSHA", "CUSTOM", ...(customTracks?.map(t => t.name) || [])];
+  const allTrackOptions = ["CUSTOM", ...(customTracks?.map(t => t.name) || [])];
 
   const questionForm = useForm<QuestionForm>({
     resolver: zodResolver(createQuizQuestionSchema),

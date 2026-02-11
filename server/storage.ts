@@ -33,6 +33,9 @@ export interface IStorage {
   getModulesByOrg(orgId: string): Promise<ModuleTemplate[]>;
   getPublishedModulesForOrg(orgId: string): Promise<ModuleTemplate[]>;
 
+  getLibraryModuleByKey(title: string, version: string, track: string): Promise<ModuleTemplate | undefined>;
+  deleteQuizQuestionsByModule(moduleId: string): Promise<void>;
+
   getQuestionsByModule(moduleId: string): Promise<QuizQuestion[]>;
   getQuestion(id: string): Promise<QuizQuestion | undefined>;
   createQuizQuestion(q: InsertQuizQuestion): Promise<QuizQuestion>;
@@ -140,6 +143,22 @@ export class DatabaseStorage implements IStorage {
         )
       )
       .orderBy(moduleTemplates.title);
+  }
+
+  async getLibraryModuleByKey(title: string, version: string, track: string): Promise<ModuleTemplate | undefined> {
+    const [result] = await db.select().from(moduleTemplates)
+      .where(and(
+        eq(moduleTemplates.title, title),
+        eq(moduleTemplates.version, version),
+        eq(moduleTemplates.track, track as any),
+        eq(moduleTemplates.source, "LIBRARY"),
+        isNull(moduleTemplates.orgId)
+      ));
+    return result;
+  }
+
+  async deleteQuizQuestionsByModule(moduleId: string): Promise<void> {
+    await db.delete(quizQuestions).where(eq(quizQuestions.moduleTemplateId, moduleId));
   }
 
   async getQuestionsByModule(moduleId: string): Promise<QuizQuestion[]> {

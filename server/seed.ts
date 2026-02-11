@@ -4,10 +4,864 @@ import { db } from "./db";
 import { users } from "@shared/schema";
 import { eq } from "drizzle-orm";
 
+interface SeedModule {
+  track: "HIPAA" | "OSHA";
+  title: string;
+  version: string;
+  estMinutes: number;
+  contentMarkdown: string;
+  quiz: { prompt: string; options: string[]; correctIndex: number; explanation: string }[];
+}
+
+const libraryModules: SeedModule[] = [
+  {
+    track: "HIPAA",
+    title: "HIPAA Fundamentals for Dental Offices (Privacy + Security Basics)",
+    version: "1.0",
+    estMinutes: 14,
+    contentMarkdown: `# HIPAA Fundamentals for Dental Offices
+
+## Learning objectives
+By the end of this module, you will be able to:
+- Define PHI and identify it in a dental office
+- Explain "Minimum Necessary" and apply it to daily work
+- Describe basic privacy and security behaviors expected of all staff
+- Recognize common HIPAA risks in front-desk, operatory, imaging, and billing workflows
+
+---
+
+## What HIPAA is (and why dentists get in trouble)
+HIPAA exists to protect **patient health information** and to ensure organizations can **prove** they protect it.
+
+In a small dental office, HIPAA problems usually come from:
+- **Oversharing** (talking too loudly, discussing treatment publicly)
+- **Misdirected messages** (wrong email/text recipient)
+- **Weak access control** (shared logins, no screen locks)
+- **Vendor sprawl** (new tools handling PHI without controls)
+
+HIPAA compliance is not about being perfect; it's about **consistent, documented safeguards**.
+
+---
+
+## What counts as PHI in a dental office
+**PHI (Protected Health Information)** is health information that can identify a person.
+
+In dentistry, PHI commonly includes:
+- Patient name + appointment reason (e.g., "root canal consult")
+- Treatment notes, perio charting, diagnosis codes
+- X-rays, intraoral photos, scans
+- Insurance info, claims, EOB details
+- Phone number, email, address **when tied to care**
+
+### Quick rule
+If it answers either of these, treat it like PHI:
+1) "Who is the patient?"
+2) "What is happening medically/dentally?"
+
+---
+
+## Minimum Necessary (how to apply it)
+**Minimum Necessary** means you access/use/share only what you need for your job.
+
+Dental examples:
+- Front desk verifies appointment and insurance — does not need clinical notes
+- Assistant prepping a room — may need schedule + procedure type, not full history
+- Billing — needs codes and insurance details, not unrelated clinical photos
+
+**Good habit:** Before opening a chart section, ask "Do I need this for what I'm doing right now?"
+
+---
+
+## Daily privacy and security behaviors
+- Lock your workstation when stepping away (Win+L or Ctrl+Cmd+Q)
+- Use your own login—never share credentials
+- Keep monitor screens away from patient view
+- Dispose of PHI documents in shred bins
+- Close patient records in software when not actively in use
+- Use approved communication channels for PHI
+
+---
+
+## Common risk spots in a dental office
+
+### Front desk
+- Conversations overheard by waiting patients
+- Sign-in sheets revealing visit reasons
+- Screens visible to visitors
+
+### Operatory
+- Charts or images left on screens between patients
+- Conversations about other patients
+
+### Imaging
+- Workstations left logged in
+- USB drives used to transfer images without encryption
+
+### Billing
+- EOBs or claims sent to wrong address
+- Faxes to wrong number
+
+---
+
+## Key takeaways
+- PHI is everywhere in a dental office—treat it carefully.
+- Minimum Necessary limits what you access or share.
+- Daily habits (lock screens, own logins, shred bins) prevent most violations.
+- When in doubt, treat it as PHI and ask your compliance lead.
+`,
+    quiz: [
+      { prompt: "Which example is most clearly PHI in a dental office?", options: ["A flyer about brushing technique", "A schedule showing patient names and procedure types", "An invoice from an office-supply vendor with no patient names", "A general price list for cleanings"], correctIndex: 1, explanation: "Names tied to procedure/visit context is identifiable health information." },
+      { prompt: "\"Minimum Necessary\" means:", options: ["Access only the PHI you need for your job task", "Share PHI freely inside the office", "Only dentists must follow HIPAA rules", "Never disclose PHI to anyone"], correctIndex: 0, explanation: "Minimum Necessary limits access/use/disclosure to what's required." },
+      { prompt: "Best practice when leaving a workstation unattended is to:", options: ["Turn off the monitor only", "Lock the screen or log out", "Ask someone to watch it", "Leave it if you'll be back in 2 minutes"], correctIndex: 1, explanation: "Unattended access is a common source of HIPAA violations." },
+      { prompt: "A risky behavior at the front desk is:", options: ["Calling a patient's first name", "Discussing diagnosis details in the waiting room", "Scheduling a follow-up visit", "Confirming office hours"], correctIndex: 1, explanation: "Treatment/diagnosis disclosures in public areas create privacy risk." },
+      { prompt: "Shared logins are a problem because they:", options: ["Make computers slower", "Prevent accountability and auditability", "Are required by HIPAA", "Increase printer costs"], correctIndex: 1, explanation: "Unique user IDs support accountability and investigations." },
+      { prompt: "If you're unsure whether something is PHI, you should:", options: ["Assume it's fine", "Treat it as PHI and ask the compliance lead if needed", "Post it to a group chat for advice", "Ask the patient later"], correctIndex: 1, explanation: "Default to protecting information when uncertain." },
+      { prompt: "Which is the strongest proof of training during an audit?", options: ["A verbal statement from the owner", "A dated completion log tied to the staff member and module version", "A poster in the break room", "A policy binder with no signatures"], correctIndex: 1, explanation: "Auditors want objective records: who, what version, and when." },
+      { prompt: "A common HIPAA failure in small practices is:", options: ["Using too many paper charts", "Misdirected emails/texts and accidental disclosures", "Having a receptionist", "Scheduling too many appointments"], correctIndex: 1, explanation: "Wrong-recipient communications cause many reportable incidents." },
+    ],
+  },
+  {
+    track: "HIPAA",
+    title: "HIPAA Privacy Rule in Dentistry (Permitted Uses, Disclosures, and Patient Rights)",
+    version: "1.0",
+    estMinutes: 16,
+    contentMarkdown: `# HIPAA Privacy Rule in Dentistry
+
+## Learning objectives
+You will learn to:
+- Explain when PHI can be used/disclosed for treatment, payment, and operations (TPO)
+- Apply privacy habits in front-desk, hallway, and operatory settings
+- Recognize key patient rights related to their records
+- Avoid common disclosure mistakes with family members and vendors
+
+---
+
+## The core idea
+The Privacy Rule controls **how PHI can be used or disclosed**.
+
+Most day-to-day dental disclosures fall into:
+- **Treatment**: coordinating care (referrals, specialists)
+- **Payment**: insurance claims, billing
+- **Operations**: quality improvement, training, internal management
+
+Some disclosures require **written authorization** (often marketing-related).
+
+---
+
+## High-risk disclosure zones in a dental office
+### 1) Waiting room and front desk
+- Speak quietly
+- Avoid discussing treatment plans or diagnoses publicly
+- Consider a private area for sensitive billing issues
+
+### 2) Hallways/operatories
+- Don't discuss identifiable cases where others can hear
+- Close doors when discussing sensitive information
+
+### 3) Printed materials
+- Don't leave schedules, superbills, or charts visible
+- Retrieve printouts immediately
+
+---
+
+## Patient rights (what staff should know)
+Patients commonly have the right to:
+- **Access** their records (follow office procedure)
+- Request an **amendment** (office must respond via process)
+- Request **confidential communications** (reasonable requests)
+
+You do not need to be a lawyer—your job is to **follow the office process** and escalate requests appropriately.
+
+---
+
+## Family members and identity verification
+A frequent mistake is assuming a spouse/parent can receive details.
+
+Safer approach:
+- Verify identity
+- Confirm the patient has authorized disclosures to that person (per office policy)
+- Provide only what is appropriate under policy
+
+---
+
+## Dental scenarios
+### Scenario A: Referral to an oral surgeon
+Sharing treatment info with the surgeon for care coordination is permitted (Treatment).
+
+### Scenario B: Insurance claim
+Sending necessary codes and info to the insurer is permitted (Payment).
+
+### Scenario C: Patient testimonial for website
+Requires written HIPAA authorization for marketing use.
+
+---
+
+## Key takeaways
+- Most dental PHI use falls under TPO—but follow office procedures.
+- Public areas are high-risk zones for incidental disclosures.
+- Verify identity and authorization before sharing with family.
+- When unsure, follow the process and escalate.
+`,
+    quiz: [
+      { prompt: "Which disclosure is generally permitted under HIPAA without special authorization?", options: ["Sending a patient's story to a marketing agency", "Sharing treatment information with a specialist for referral", "Posting a patient's photo online to promote whitening", "Selling a patient list to another business"], correctIndex: 1, explanation: "Treatment-related disclosures are commonly permitted (TPO)." },
+      { prompt: "A patient requests a copy of their dental records. The best response is to:", options: ["Refuse because records belong to the practice", "Follow the office's records request process and verify identity", "Only provide if the patient pays cash", "Only provide to family members"], correctIndex: 1, explanation: "Patients have access rights; identity verification and procedure matter." },
+      { prompt: "The riskiest front desk behavior is:", options: ["Calling a first name", "Discussing diagnosis/procedure details in the waiting area", "Scheduling a follow-up visit", "Confirming office hours"], correctIndex: 1, explanation: "Public diagnosis discussion is an avoidable disclosure." },
+      { prompt: "Confidential communications requests (e.g., call only a certain number) should be:", options: ["Ignored unless the patient is a VIP", "Accommodated when reasonable and documented per policy", "Always refused", "Handled verbally without documentation"], correctIndex: 1, explanation: "Reasonable requests should be accommodated and recorded." },
+      { prompt: "A spouse calls asking about treatment details. The safest first step is:", options: ["Provide details because they are family", "Verify authorization/permission and identity before disclosing", "Share everything except diagnosis", "Email records immediately"], correctIndex: 1, explanation: "Do not assume family authorization; verify first." },
+      { prompt: "Posting a patient testimonial with identifying information usually requires:", options: ["No permission", "Written HIPAA authorization for that disclosure", "Only verbal permission", "A staff vote"], correctIndex: 1, explanation: "Marketing disclosures typically require written authorization." },
+      { prompt: "A safer alternative for sensitive billing discussions is:", options: ["Talking louder", "Moving to a private area or limiting details", "Asking other patients to leave", "Texting details unencrypted"], correctIndex: 1, explanation: "Privacy-friendly methods reduce incidental disclosure." },
+      { prompt: "If a patient asks to amend their record, the office should:", options: ["Delete the original record", "Follow the amendment process and document the outcome", "Refuse all amendments", "Only accept amendments verbally"], correctIndex: 1, explanation: "Amendments require a documented workflow; originals aren't simply deleted." },
+    ],
+  },
+  {
+    track: "HIPAA",
+    title: "HIPAA Security Rule (Safeguards for Dental Offices: Admin, Physical, Technical)",
+    version: "1.0",
+    estMinutes: 18,
+    contentMarkdown: `# HIPAA Security Rule for Dental Offices
+
+## Learning objectives
+You will be able to:
+- Distinguish administrative, physical, and technical safeguards
+- Apply least privilege and safe workstation behavior
+- Recognize device and backup risks in dental workflows
+- Identify early warning signs of account compromise or malware
+
+---
+
+## What the Security Rule protects
+The Security Rule focuses on **electronic PHI (ePHI)**.
+In dental offices, ePHI is present in:
+- Practice management systems
+- Imaging systems and workstations
+- Cloud backups
+- Email systems
+- Scanners and multi-function printers
+
+---
+
+## Administrative safeguards (process + management)
+Administrative safeguards include:
+- Assigning a **security officer** or responsible lead
+- Training workforce regularly
+- Having an incident response process
+- Performing risk analysis and managing risk
+
+### Practical office actions
+- New hires receive security training quickly
+- Access is removed when staff leave
+- Vendor access is documented and controlled
+
+---
+
+## Physical safeguards (your environment)
+Physical safeguards include:
+- Keeping monitors away from public view
+- Securing network gear / server closets
+- Protecting paper printouts containing ePHI
+- Safe device disposal (old PCs, drives)
+
+---
+
+## Technical safeguards (systems + controls)
+Technical safeguards include:
+- Unique user IDs
+- Strong authentication (MFA where possible)
+- Role-based access (least privilege)
+- Audit logs
+- Encryption (where feasible)
+- Automatic logoff
+
+---
+
+## Dental-specific risks
+### Imaging workstations
+X-rays, scans, and images can be PHI—protect workstations like you protect charts.
+
+### Shared operatories
+Staff switching rooms — lock screens and log out.
+
+### Backups
+Backups often contain everything. Treat backups as highly sensitive and restrict access.
+
+### Email compromise
+If an email account is compromised, attackers can:
+- Reset passwords
+- Access patient records
+- Send phishing to contacts
+
+---
+
+## Key takeaways
+- The Security Rule covers ePHI across systems, devices, and processes.
+- Safeguards are administrative, physical, and technical—all are needed.
+- Least privilege and strong authentication are foundational.
+- Dental-specific risks (imaging, shared operatories, backups) require attention.
+`,
+    quiz: [
+      { prompt: "Which is a technical safeguard?", options: ["A written incident response policy", "Unique user IDs and role-based access in the practice system", "A locked supply cabinet", "Staff training posters"], correctIndex: 1, explanation: "Access controls/unique IDs are technical safeguards." },
+      { prompt: "Least privilege means:", options: ["Everyone gets admin access to avoid delays", "Users get the minimum access needed to perform their role", "Only dentists can access any ePHI", "No one can access records"], correctIndex: 1, explanation: "Least privilege reduces misuse and limits exposure." },
+      { prompt: "Why are audit logs important?", options: ["They speed up computers", "They provide evidence of access and help detect inappropriate activity", "They replace passwords", "They encrypt emails automatically"], correctIndex: 1, explanation: "Logs support investigations and demonstrate oversight." },
+      { prompt: "Which is a physical safeguard example?", options: ["Assigning a security officer", "Positioning screens away from public view and locking server/network areas", "Using a strong password policy", "Running annual training"], correctIndex: 1, explanation: "Physical protections involve the workspace and equipment security." },
+      { prompt: "Backups should be protected because:", options: ["They are never accessed", "They often contain large amounts of ePHI and can be targeted or leaked", "They reduce printer costs", "HIPAA doesn't apply to backups"], correctIndex: 1, explanation: "Backups are high-value data stores and must be controlled." },
+      { prompt: "A suspicious login alert on an admin account should be treated as:", options: ["Normal", "A security red flag to report immediately", "Only an IT issue next month", "Not relevant in small offices"], correctIndex: 1, explanation: "Admin compromise can lead to broad access and rapid damage." },
+      { prompt: "Automatic logoff is useful because it:", options: ["Deletes files", "Prevents unauthorized access when someone walks away", "Blocks all phishing", "Removes need for passwords"], correctIndex: 1, explanation: "It reduces unattended session risk." },
+      { prompt: "A strong security practice for work accounts is:", options: ["Sharing passwords to help coworkers", "Using MFA and unique passwords", "Using the same password everywhere", "Storing passwords in plain text notes"], correctIndex: 1, explanation: "MFA + unique passwords reduces account takeover risk." },
+    ],
+  },
+  {
+    track: "HIPAA",
+    title: "Incident Response & Breach Handling (Dental Office Playbook)",
+    version: "1.0",
+    estMinutes: 16,
+    contentMarkdown: `# Incident Response & Breach Handling
+
+## Learning objectives
+You will learn to:
+- Recognize incidents vs. confirmed breaches
+- Follow the first-response steps to contain and report
+- Document key facts an office needs for decisions
+- Avoid "covering up" mistakes (which increases risk)
+
+---
+
+## Incident vs breach (plain language)
+- **Incident:** Something happened that *could* involve PHI (lost device, wrong email, suspicious access).
+- **Breach:** An impermissible use/disclosure of unsecured PHI that is not allowed under HIPAA, unless it can be shown the risk is low.
+
+Your job is not to decide "breach or not." Your job is to **report quickly**.
+
+---
+
+## First 60 minutes: what to do
+1) **Contain**
+   - Stop further exposure (disconnect device, recall email, disable account if instructed)
+2) **Notify**
+   - Tell your designated privacy/security lead immediately
+3) **Preserve**
+   - Don't delete evidence (emails, logs). Take screenshots if needed.
+4) **Document**
+   - What happened, when, who, what PHI might be involved
+
+---
+
+## Common dental incidents
+- Email sent to wrong patient
+- Text with treatment details sent to wrong number
+- Laptop/phone lost (especially if used for patient communication)
+- Ransomware on imaging workstation
+- Suspicious login to practice management portal
+
+---
+
+## Documentation checklist
+Capture:
+- Date/time discovered
+- How it was discovered
+- Systems involved
+- Type of PHI (names, treatment details, insurance)
+- Approximate number of patients
+- Containment actions taken
+
+---
+
+## What not to do
+- Do not delete emails to "hide" mistakes
+- Do not delay reporting
+- Do not contact the wrong recipient aggressively—follow the office plan
+
+---
+
+## Key takeaways
+- Report fast. Early containment prevents larger incidents.
+- Keep evidence. Document facts.
+- Use the office process. Don't improvise.
+`,
+    quiz: [
+      { prompt: "An incident is best described as:", options: ["Only events confirmed as breaches", "Any event that could affect PHI, even if not confirmed", "Only physical break-ins", "Only malware infections"], correctIndex: 1, explanation: "Incidents include potential exposures that require investigation." },
+      { prompt: "First priority after discovering PHI may have been sent to the wrong recipient is:", options: ["Ignore it", "Contain/mitigate, notify the lead, and document", "Delete your sent email", "Ask the patient to forgive you"], correctIndex: 1, explanation: "Containment + reporting + documentation is the correct order of operations." },
+      { prompt: "Why is preserving evidence important?", options: ["It's only for large organizations", "It supports investigation and accurate decision-making", "It makes the incident worse", "It prevents phishing forever"], correctIndex: 1, explanation: "You need facts and logs to determine scope and mitigation." },
+      { prompt: "Ransomware suspected on an imaging computer: best immediate action is to:", options: ["Keep using it", "Disconnect from network and notify the incident lead", "Pay immediately", "Delete random files"], correctIndex: 1, explanation: "Isolation can prevent spread; then follow the plan." },
+      { prompt: "A staff member delays reporting a misdirected text because they're embarrassed. This is risky because:", options: ["It's not risky", "Delay reduces containment options and increases harm", "Auditors don't care", "It helps privacy"], correctIndex: 1, explanation: "Delay can worsen exposure and reduces response effectiveness." },
+      { prompt: "A lost encrypted laptop generally indicates:", options: ["Higher risk than an unencrypted laptop", "Lower probability of compromise than an unencrypted laptop", "It can't be an incident", "It automatically requires public notification"], correctIndex: 1, explanation: "Encryption can reduce likelihood of compromise." },
+      { prompt: "During incident documentation, the most important details include:", options: ["Who is to blame", "What happened, when, systems involved, and what PHI may be affected", "Office gossip", "Patient opinions"], correctIndex: 1, explanation: "Facts and scope are needed for response decisions." },
+      { prompt: "When unsure whether something is a breach, staff should:", options: ["Decide privately", "Report through the office incident process promptly", "Wait until the end of the week", "Ask patients what they want"], correctIndex: 1, explanation: "Reporting triggers proper review and response." },
+    ],
+  },
+  {
+    track: "HIPAA",
+    title: "Secure Communications (Email, Texting, Photos, Patient Messaging)",
+    version: "1.0",
+    estMinutes: 14,
+    contentMarkdown: `# Secure Communications in a Dental Office
+
+## Learning objectives
+You will learn to:
+- Reduce HIPAA risk when emailing, texting, and messaging patients
+- Identify what not to put in SMS and email subject lines
+- Avoid wrong-recipient disclosures
+- Apply safe practices for photos and attachments
+
+---
+
+## Core rule
+Use **approved channels** for PHI.
+If you must communicate over a channel that might not be secure, **minimize PHI** and follow office policy.
+
+---
+
+## Texting (SMS)
+### Safer
+- "Please call our office regarding your appointment."
+- "Reminder: you have an appointment tomorrow at 2 PM."
+
+### Risky
+- "Your root canal on #14 is scheduled; take antibiotics."
+- Sending photos/scans via normal SMS
+
+Why? Normal SMS may not provide security controls, and wrong-number mistakes happen.
+
+---
+
+## Email
+### Best practices
+- Double-check recipients (especially autocomplete)
+- Avoid PHI in subject lines
+- Use secure attachments and approved sharing tools
+- Don't forward patient info to personal email
+
+---
+
+## Photos and imaging
+Dental photos can identify a patient (labels, metadata, unique features).
+
+- Use office-approved apps/tools
+- Don't store clinical photos on personal devices
+- Don't upload images to personal cloud accounts
+
+---
+
+## Wrong recipient prevention checklist
+Before sending anything with PHI:
+- Verify recipient address/number
+- Confirm patient preferences and identity verification
+- Limit details to what is necessary
+
+---
+
+## Key takeaways
+- Use approved channels.
+- Double-check recipients.
+- Minimize PHI in messages.
+- Clinical photos are PHI—treat them accordingly.
+`,
+    quiz: [
+      { prompt: "A safer text to a patient is:", options: ["\"Your root canal on #14 is confirmed\"", "\"Please call our office regarding your appointment\"", "\"Your insurance was denied for the extraction\"", "\"Attached is your full treatment plan\""], correctIndex: 1, explanation: "Limiting clinical detail in SMS reduces risk." },
+      { prompt: "Before sending an email with PHI, you should:", options: ["Use autocomplete without checking", "Double-check the recipient and avoid PHI in the subject line", "Forward to your personal email for backup", "CC all staff"], correctIndex: 1, explanation: "Verification and minimizing subject-line PHI are best practices." },
+      { prompt: "Clinical photos stored on a personal phone are risky because:", options: ["Phones are too small", "Personal devices lack office security controls and could be lost", "Patients don't like photos", "It's faster"], correctIndex: 1, explanation: "Personal devices increase exposure risk." },
+      { prompt: "The best response if you realize an email was sent to the wrong patient:", options: ["Do nothing", "Notify the privacy/compliance lead immediately", "Wait to see if the patient notices", "Send a follow-up apology and move on"], correctIndex: 1, explanation: "Wrong-recipient disclosures should be reported for proper response." },
+      { prompt: "PHI in email subject lines is risky because:", options: ["It makes the email longer", "Subject lines may be visible in previews and aren't always encrypted", "Subject lines improve deliverability", "It's required by HIPAA"], correctIndex: 1, explanation: "Subject lines can be exposed in previews and notifications." },
+      { prompt: "Sending patient X-rays via unencrypted personal email is:", options: ["Acceptable if fast", "A HIPAA risk; use approved secure channels", "Only a problem in hospitals", "Encouraged for convenience"], correctIndex: 1, explanation: "Unencrypted channels for imaging create exposure risk." },
+      { prompt: "A patient requests communication only via a specific phone number. You should:", options: ["Ignore the request", "Accommodate the request and document it per policy", "Tell them it's not your problem", "Only accommodate VIPs"], correctIndex: 1, explanation: "Reasonable confidential communication requests should be honored." },
+      { prompt: "When texting appointment reminders, a safe practice is:", options: ["Include full diagnosis details", "Limit to date/time and a callback instruction", "Send to all contacts in the phone", "Include insurance information"], correctIndex: 1, explanation: "Minimal information reduces risk in non-secure channels." },
+    ],
+  },
+  {
+    track: "OSHA",
+    title: "OSHA Dental Safety Foundations (Regulatory Overview + Safety Culture)",
+    version: "1.0",
+    estMinutes: 12,
+    contentMarkdown: `# OSHA Dental Safety Foundations
+
+## Learning objectives
+You will learn to:
+- Explain why OSHA applies to dental offices
+- Identify the most common workplace hazards in dentistry
+- Describe the basic elements of a safety culture
+- Recognize your rights and responsibilities under OSHA
+
+---
+
+## Why OSHA matters for dental offices
+OSHA (Occupational Safety and Health Administration) sets standards to keep workers safe.
+Dental offices face specific risks:
+- Bloodborne pathogen exposure (sharps, splashes)
+- Chemical hazards (disinfectants, sterilants)
+- Ergonomic strain (posture, repetitive motion)
+
+OSHA inspections can happen. Being prepared is better than reacting.
+
+---
+
+## Core OSHA obligations for dental employers
+- Maintain a safe workplace
+- Provide training on hazards
+- Provide PPE at no cost
+- Keep required records (injury logs, training records)
+- Display the OSHA poster
+
+---
+
+## Staff rights under OSHA
+- Report hazards without fear of retaliation
+- Access training and safety information
+- Request an OSHA inspection if concerned
+
+---
+
+## Safety culture in a dental office
+A good safety culture means:
+- Hazards are reported and addressed
+- Training is regular and documented
+- Near-misses are treated as learning opportunities
+- Staff feel safe raising concerns
+
+---
+
+## Key takeaways
+- OSHA protects dental workers from real hazards.
+- Training and documentation are essential.
+- Everyone has a role in safety—report, train, improve.
+`,
+    quiz: [
+      { prompt: "OSHA standards primarily exist to:", options: ["Increase billing efficiency", "Prevent workplace injuries and exposures", "Replace dental board rules", "Reduce patient wait time"], correctIndex: 1, explanation: "OSHA focuses on worker safety and hazard reduction." },
+      { prompt: "A common dental workplace hazard is:", options: ["Coal dust exposure", "Sharps injuries", "Construction crane accidents", "Snow removal injuries"], correctIndex: 1, explanation: "Sharps are a routine dental risk." },
+      { prompt: "If a staff member notices a hazard, they should:", options: ["Ignore it to avoid conflict", "Report it through the office safety process", "Wait until the end of the year", "Tell patients"], correctIndex: 1, explanation: "Reporting enables corrections before injuries occur." },
+      { prompt: "A strong safety culture means:", options: ["Blaming staff when incidents happen", "Encouraging reporting and fixing hazards", "Skipping documentation", "Avoiding training"], correctIndex: 1, explanation: "Open reporting and improvements reduce harm." },
+      { prompt: "Near-miss reporting helps because it:", options: ["Is only required in hospitals", "Identifies hazards before someone is hurt", "Eliminates the need for PPE", "Replaces inspections"], correctIndex: 1, explanation: "Near misses are early warning signs." },
+      { prompt: "PPE is used primarily to:", options: ["Look professional", "Protect workers from hazards like blood and chemicals", "Replace hand hygiene", "Reduce cleaning time"], correctIndex: 1, explanation: "PPE is a barrier against exposure." },
+      { prompt: "After any injury, best practice is to:", options: ["Keep it secret", "Document and follow the incident/exposure procedure", "Wait to see if it gets worse", "Post about it online"], correctIndex: 1, explanation: "Documentation and response procedures protect staff and the practice." },
+      { prompt: "In a small dental office, OSHA training is usually managed by:", options: ["Only the newest employee", "A designated office safety lead/manager", "Patients", "No one"], correctIndex: 1, explanation: "Small practices typically designate responsibility for compliance." },
+    ],
+  },
+  {
+    track: "OSHA",
+    title: "Bloodborne Pathogens (Sharps Safety + Exposure Response in Dentistry)",
+    version: "1.0",
+    estMinutes: 18,
+    contentMarkdown: `# Bloodborne Pathogens in Dentistry
+
+## Learning objectives
+You will learn to:
+- Apply standard precautions consistently
+- Handle sharps safely and dispose correctly
+- Follow steps after an exposure (needlestick/splash)
+- Understand the purpose of the Exposure Control Plan
+
+---
+
+## Why this matters
+Dental work frequently involves blood and sharp instruments. Safe procedures prevent exposures.
+
+---
+
+## Standard precautions
+Treat all blood and certain body fluids as potentially infectious.
+
+Core behaviors:
+- Proper glove use and hand hygiene
+- Use eye protection/face shields where splash risk exists
+- Safe instrument handling
+
+---
+
+## Sharps safety rules
+- Dispose sharps **immediately** in approved sharps containers
+- Do not overfill sharps containers
+- Avoid recapping; if recapping is required, use a **one-handed** technique or safety device
+- Never leave sharps on trays where someone can be stuck
+
+---
+
+## If exposure occurs
+1) Wash/flush immediately (soap/water for skin; flush eyes/mucous membranes)
+2) Report immediately to the designated lead
+3) Follow the office post-exposure process
+4) Document what happened (device, patient context, circumstances)
+
+---
+
+## Exposure Control Plan
+A written plan describing:
+- How the office prevents exposure
+- PPE requirements
+- Sharps controls
+- Training
+- What to do after exposure
+
+---
+
+## Key takeaways
+- Sharps safety is a daily behavior, not a special event.
+- Report exposures immediately.
+- Follow the plan and document.
+`,
+    quiz: [
+      { prompt: "After a needlestick injury, the safest action is to:", options: ["Finish the patient and report later", "Wash/flush immediately and report per protocol", "Ignore it if it didn't bleed", "Cover it with a bandage and go home"], correctIndex: 1, explanation: "Immediate washing and reporting supports timely evaluation and treatment." },
+      { prompt: "Used needles should be disposed:", options: ["In regular trash", "Immediately in an approved sharps container", "In a cup until end of day", "After recapping with two hands"], correctIndex: 1, explanation: "Immediate sharps disposal reduces accidental sticks." },
+      { prompt: "Recapping needles is:", options: ["Encouraged", "Generally avoided; if required, use one-handed technique or safety device", "Required for all procedures", "Only allowed by dentists"], correctIndex: 1, explanation: "Recapping increases risk; safer methods are used if unavoidable." },
+      { prompt: "Standard precautions mean:", options: ["Only treat known positive patients as risky", "Treat all blood and certain body fluids as potentially infectious", "PPE is optional", "Hand hygiene is unnecessary with gloves"], correctIndex: 1, explanation: "Assume infectious risk to reduce exposure." },
+      { prompt: "Sharps containers should be:", options: ["Overfilled to reduce waste", "Near point of use and not overfilled", "Stored on the floor", "Kept far from operatories"], correctIndex: 1, explanation: "Convenient placement and avoiding overfill reduces injury risk." },
+      { prompt: "Gloves should be changed:", options: ["Only at the end of the day", "Between patients and when torn/contaminated", "Only when you feel like it", "Never if they look clean"], correctIndex: 1, explanation: "Gloves are single-use and must be changed appropriately." },
+      { prompt: "An Exposure Control Plan is used to:", options: ["Plan marketing", "Describe prevention and response procedures for exposures", "Replace PPE requirements", "Avoid documentation"], correctIndex: 1, explanation: "It documents controls, training, and exposure response." },
+      { prompt: "After an exposure, documentation matters because it:", options: ["Is optional", "Supports evaluation, follow-up, and compliance", "Is only for insurance", "Only matters if patient complains"], correctIndex: 1, explanation: "Documentation supports medical and compliance requirements." },
+    ],
+  },
+  {
+    track: "OSHA",
+    title: "Hazard Communication (Chemical Safety + SDS) for Dental Practices",
+    version: "1.0",
+    estMinutes: 16,
+    contentMarkdown: `# Hazard Communication (HazCom) in a Dental Office
+
+## Learning objectives
+You will learn to:
+- Explain what an SDS is and how to use it
+- Handle and store chemicals safely
+- Follow labeling and secondary-container rules
+- Respond appropriately to chemical spills
+
+---
+
+## What is Hazard Communication?
+HazCom ensures staff understand chemical hazards present in the workplace.
+Dental practices often use strong disinfectants, sterilants, and other chemicals.
+
+---
+
+## SDS (Safety Data Sheet)
+An SDS describes:
+- Chemical hazards
+- Safe handling and storage
+- Required PPE
+- First aid and spill response
+
+SDS must be accessible to staff during work.
+
+---
+
+## Labels and secondary containers
+If you pour a chemical into a new container, it must be labeled per office policy.
+Unlabeled chemicals lead to misuse and exposures.
+
+---
+
+## Safe handling tips
+- Follow dilution instructions
+- Use ventilation when indicated
+- Wear PPE recommended by SDS
+- Store chemicals away from food and incompatible materials
+
+---
+
+## Spill response
+Follow office spill procedure and consult SDS.
+Do not improvise (e.g., mixing chemicals or washing unknown substances down a sink).
+
+---
+
+## Key takeaways
+- SDS tells you hazards, PPE, and emergency steps.
+- Label chemicals correctly.
+- Store and use per instructions.
+`,
+    quiz: [
+      { prompt: "An SDS is best described as:", options: ["A patient consent form", "A document describing chemical hazards, safe handling, and emergencies", "A payroll report", "A marketing brochure"], correctIndex: 1, explanation: "SDS documents safety info for chemicals." },
+      { prompt: "A HazCom requirement includes:", options: ["Removing chemical labels", "Ensuring chemicals are labeled and SDS are accessible", "Storing chemicals in unmarked containers", "Training only dentists"], correctIndex: 1, explanation: "Labeling and SDS access are core HazCom requirements." },
+      { prompt: "If you transfer a disinfectant into a secondary bottle, you should:", options: ["Leave it unlabeled", "Label it appropriately per policy", "Only label it if it smells strong", "Hide it"], correctIndex: 1, explanation: "Secondary containers must be identified to prevent misuse." },
+      { prompt: "Proper dilution matters because:", options: ["It improves smell", "Wrong dilution can reduce effectiveness or increase hazard", "It's optional", "Only matters in hospitals"], correctIndex: 1, explanation: "Incorrect concentration can create safety and infection-control issues." },
+      { prompt: "SDS documents should be:", options: ["Only at corporate", "Accessible to staff during their shift", "Only with the vendor", "Only for inspectors"], correctIndex: 1, explanation: "Staff need access for safe handling and emergencies." },
+      { prompt: "A good chemical storage practice is:", options: ["Store near food", "Store per instructions and away from incompatible materials", "Mix chemicals to save space", "Store open containers on the floor"], correctIndex: 1, explanation: "Proper storage reduces exposure and reaction risks." },
+      { prompt: "PPE for chemical use should be based on:", options: ["Fashion", "SDS recommendations and office policy", "Cheapest option", "Patient preference"], correctIndex: 1, explanation: "SDS provides guidance on required PPE." },
+      { prompt: "If a chemical spill occurs, the first step is to:", options: ["Ignore it", "Follow spill procedure and consult SDS for emergency measures", "Wash it down the sink", "Ask a patient for help"], correctIndex: 1, explanation: "Spill response should follow procedure and SDS guidance." },
+    ],
+  },
+  {
+    track: "OSHA",
+    title: "PPE & Infection Control (Practical Application in Dental Operatories)",
+    version: "1.0",
+    estMinutes: 16,
+    contentMarkdown: `# PPE & Infection Control in Dental Operatories
+
+## Learning objectives
+You will learn to:
+- Use PPE correctly and understand when to replace it
+- Avoid cross-contamination behaviors (phones, pens, doorknobs)
+- Apply surface disinfection contact-time rules
+- Understand safe donning/doffing basics
+
+---
+
+## Why PPE matters
+Dental procedures create splash/aerosol risk and involve contaminated surfaces.
+PPE is a barrier that reduces exposure.
+
+---
+
+## Common PPE in dentistry
+- Gloves
+- Masks/respirators as required by office policy
+- Eye protection/face shields
+- Gowns/lab coats
+
+---
+
+## Key behaviors
+### Gloves
+- Change between patients
+- Change if torn or heavily contaminated
+- Never touch personal items (phone) with contaminated gloves
+
+### Masks and eye protection
+- Replace masks when wet/soiled or per policy
+- Eye protection prevents exposure during procedures and cleaning
+
+### Doffing and contamination
+Removing PPE can contaminate hands/clothing if done incorrectly.
+Hand hygiene remains essential.
+
+---
+
+## Surface disinfection: the contact-time rule
+Many disinfectants require surfaces to remain wet for a specified time to work.
+Follow the label instructions.
+
+---
+
+## Key takeaways
+- PPE is only protective when used correctly.
+- Phones are contamination magnets.
+- Disinfectants require proper contact time.
+`,
+    quiz: [
+      { prompt: "Gloves should be changed:", options: ["Once per day", "Between patients and when torn/contaminated", "Only when the doctor says", "Never if they look clean"], correctIndex: 1, explanation: "Gloves are single-use and must be replaced appropriately." },
+      { prompt: "A common cross-contamination mistake is:", options: ["Changing gloves between patients", "Touching a phone with contaminated gloves", "Using eye protection during procedures", "Wearing masks when needed"], correctIndex: 1, explanation: "Phones and personal items can become contaminated." },
+      { prompt: "Hand hygiene is still required because:", options: ["Gloves never have holes", "Hands can be contaminated during glove removal and gloves can fail", "It's only for inspectors", "It replaces disinfection"], correctIndex: 1, explanation: "Hand hygiene is essential even with glove use." },
+      { prompt: "Disinfectants should be used according to:", options: ["Label contact time instructions", "Whatever feels fast", "Only water if surfaces look clean", "Patient preference"], correctIndex: 0, explanation: "Contact time is required for effectiveness." },
+      { prompt: "Masks should be replaced:", options: ["Only weekly", "When wet/soiled or per office policy", "Never during the day", "Only after lunch"], correctIndex: 1, explanation: "Wet/soiled masks lose effectiveness." },
+      { prompt: "Eye protection is important because it:", options: ["Replaces masks", "Protects against splashes and aerosols", "Improves vision", "Is optional in operatories"], correctIndex: 1, explanation: "Dental work creates splash/aerosol exposure risk." },
+      { prompt: "Proper PPE removal matters because:", options: ["It looks professional", "Incorrect removal can contaminate hands/clothing", "It replaces sterilization", "It prevents all infections"], correctIndex: 1, explanation: "Doffing is a high-risk moment for contamination." },
+      { prompt: "If a gown is visibly contaminated, you should:", options: ["Wear it all day", "Replace it according to policy", "Shake it off in the hallway", "Ask a patient to clean it"], correctIndex: 1, explanation: "Contaminated PPE should be replaced to prevent spread." },
+    ],
+  },
+  {
+    track: "OSHA",
+    title: "Ergonomics & Injury Prevention (Dental Work-Related Strain)",
+    version: "1.0",
+    estMinutes: 14,
+    contentMarkdown: `# Ergonomics & Injury Prevention in Dentistry
+
+## Learning objectives
+You will learn to:
+- Recognize common strain risks in dental work
+- Apply posture and positioning improvements
+- Use micro-breaks and task rotation to reduce repetitive strain
+- Report early symptoms to prevent chronic injury
+
+---
+
+## Why this matters
+Dental work involves static posture, fine motor repetition, and awkward neck/wrist positions.
+Ergonomic injuries build slowly and can end careers.
+
+---
+
+## Common risks
+- Forward head posture and neck strain
+- Rounded shoulders and upper back tension
+- Wrist/hand strain from repetitive instruments
+- Lower back strain from leaning
+
+---
+
+## Better ergonomics (practical actions)
+- Adjust patient chair height and head position
+- Keep elbows close to body where possible
+- Maintain neutral wrist position
+- Use magnification/lighting to reduce leaning
+- Take short micro-breaks (20-30 seconds)
+
+---
+
+## Reporting early
+Report discomfort early so workflow can be adjusted.
+Ignoring pain usually makes it worse.
+
+---
+
+## Key takeaways
+- Ergonomics is a habit.
+- Small changes prevent big injuries.
+- Early reporting reduces long-term harm.
+`,
+    quiz: [
+      { prompt: "A key ergonomic goal is to:", options: ["Work faster at any cost", "Maintain neutral posture and reduce awkward positions", "Avoid moving during the day", "Eliminate PPE"], correctIndex: 1, explanation: "Neutral posture reduces strain and injury risk." },
+      { prompt: "Micro-breaks are useful because they:", options: ["Waste time", "Reduce fatigue and repetitive strain by allowing recovery", "Replace exercise", "Eliminate need for proper posture"], correctIndex: 1, explanation: "Short breaks reduce cumulative strain." },
+      { prompt: "If you feel early symptoms of strain, you should:", options: ["Ignore it", "Report early and adjust ergonomics", "Only tell patients", "Wait until it becomes severe"], correctIndex: 1, explanation: "Early intervention prevents chronic injury." },
+      { prompt: "Patient positioning helps ergonomics by:", options: ["Reducing operator bending and awkward angles", "Making the room louder", "Eliminating instrument needs", "Reducing need for gloves"], correctIndex: 0, explanation: "Proper positioning reduces clinician strain." },
+      { prompt: "A common ergonomic risk in dentistry is:", options: ["Coal exposure", "Sustained forward head posture during procedures", "Working outdoors in snow", "Operating heavy machinery"], correctIndex: 1, explanation: "Forward head posture is a frequent contributor to neck/back pain." },
+      { prompt: "Task rotation helps by:", options: ["Increasing repetitive motion", "Distributing physical stress across different muscles", "Removing need for training", "Increasing chemical exposure"], correctIndex: 1, explanation: "Rotation reduces repetitive load on the same tissues." },
+      { prompt: "Neutral wrist posture matters because it:", options: ["Looks better", "Reduces tendon and nerve irritation risk", "Prevents all exposures", "Replaces sterilization"], correctIndex: 1, explanation: "Neutral alignment reduces repetitive stress injuries." },
+      { prompt: "The best time to address discomfort is:", options: ["At the end of the year", "As soon as symptoms start", "Only after surgery is needed", "Never"], correctIndex: 1, explanation: "Early action prevents chronic injury." },
+    ],
+  },
+];
+
+export async function seedLibraryModules() {
+  console.log("Seeding library modules (idempotent)...");
+  let created = 0;
+  let updated = 0;
+
+  for (const mod of libraryModules) {
+    const existing = await storage.getLibraryModuleByKey(mod.title, mod.version, mod.track);
+
+    let moduleId: string;
+
+    if (existing) {
+      await storage.updateModule(existing.id, {
+        estMinutes: mod.estMinutes,
+        contentMarkdown: mod.contentMarkdown,
+        moduleTrack: mod.track,
+        status: "PUBLISHED",
+      });
+      moduleId = existing.id;
+      await storage.deleteQuizQuestionsByModule(moduleId);
+      updated++;
+    } else {
+      const created_mod = await storage.createModule({
+        track: mod.track as any,
+        moduleTrack: mod.track,
+        title: mod.title,
+        version: mod.version,
+        estMinutes: mod.estMinutes,
+        contentMarkdown: mod.contentMarkdown,
+        source: "LIBRARY",
+        status: "PUBLISHED",
+        publishedAt: new Date(),
+      });
+      moduleId = created_mod.id;
+      created++;
+    }
+
+    for (const q of mod.quiz) {
+      await storage.createQuizQuestion({
+        moduleTemplateId: moduleId,
+        prompt: q.prompt,
+        options: q.options,
+        correctIndex: q.correctIndex,
+        explanation: q.explanation,
+      });
+    }
+  }
+
+  console.log(`Library modules seeded: ${created} created, ${updated} updated.`);
+}
+
 export async function seedDatabase() {
   const existing = await storage.getUserByEmail("demo@protocol4.com");
   if (existing) {
-    console.log("Seed data already exists, skipping...");
+    console.log("Seed data already exists, skipping demo org...");
+    await seedLibraryModules();
     return;
   }
 
@@ -89,320 +943,7 @@ export async function seedDatabase() {
 
   await storage.updateOrganization(org.id, { complianceOfficerUserId: compOfficer.id });
 
-  const hipaaModules = [
-    {
-      track: "HIPAA" as const,
-      title: "Privacy Rule Fundamentals",
-      version: "2.1",
-      estMinutes: 45,
-      contentMarkdown: `<h2>HIPAA Privacy Rule</h2>
-<p>The HIPAA Privacy Rule establishes national standards to protect individuals' medical records and other individually identifiable health information (known as Protected Health Information or PHI).</p>
-<h3>Key Concepts</h3>
-<ul>
-<li><strong>Protected Health Information (PHI)</strong>: Any individually identifiable health information held or transmitted by a covered entity.</li>
-<li><strong>Covered Entities</strong>: Health plans, health care clearinghouses, and health care providers who transmit health information electronically.</li>
-<li><strong>Business Associates</strong>: Persons or entities that perform functions involving the use or disclosure of PHI on behalf of a covered entity.</li>
-</ul>
-<h3>Patient Rights Under the Privacy Rule</h3>
-<ol>
-<li>Right to access their PHI</li>
-<li>Right to request amendments to their PHI</li>
-<li>Right to an accounting of disclosures</li>
-<li>Right to request restrictions on uses and disclosures</li>
-<li>Right to receive confidential communications</li>
-</ol>
-<h3>Permitted Uses and Disclosures</h3>
-<p>PHI may be used or disclosed for treatment, payment, and healthcare operations without patient authorization. All other uses require written authorization from the patient.</p>`,
-    },
-    {
-      track: "HIPAA" as const,
-      title: "Security Rule Essentials",
-      version: "2.0",
-      estMinutes: 50,
-      contentMarkdown: `<h2>HIPAA Security Rule</h2>
-<p>The Security Rule requires covered entities to maintain reasonable and appropriate administrative, technical, and physical safeguards for protecting electronic PHI (ePHI).</p>
-<h3>Three Types of Safeguards</h3>
-<h4>Administrative Safeguards</h4>
-<ul>
-<li>Security management processes</li>
-<li>Assigned security responsibility</li>
-<li>Workforce security training</li>
-<li>Information access management</li>
-<li>Contingency planning</li>
-</ul>
-<h4>Physical Safeguards</h4>
-<ul>
-<li>Facility access controls</li>
-<li>Workstation use policies</li>
-<li>Workstation security</li>
-<li>Device and media controls</li>
-</ul>
-<h4>Technical Safeguards</h4>
-<ul>
-<li>Access controls (unique user IDs, encryption)</li>
-<li>Audit controls</li>
-<li>Integrity controls</li>
-<li>Transmission security</li>
-</ul>`,
-    },
-    {
-      track: "HIPAA" as const,
-      title: "Breach Notification",
-      version: "1.5",
-      estMinutes: 30,
-      contentMarkdown: `<h2>Breach Notification Rule</h2>
-<p>The Breach Notification Rule requires covered entities and business associates to provide notification following a breach of unsecured PHI.</p>
-<h3>What Constitutes a Breach?</h3>
-<p>An impermissible use or disclosure that compromises the security or privacy of PHI. A risk assessment must consider:</p>
-<ol>
-<li>Nature and extent of PHI involved</li>
-<li>The unauthorized person who used or received the PHI</li>
-<li>Whether PHI was actually acquired or viewed</li>
-<li>Extent to which the risk to PHI has been mitigated</li>
-</ol>
-<h3>Notification Requirements</h3>
-<ul>
-<li><strong>Individual Notice</strong>: Within 60 days of discovery</li>
-<li><strong>HHS Notice</strong>: Annually for breaches affecting fewer than 500 individuals; within 60 days for 500+</li>
-<li><strong>Media Notice</strong>: Required for breaches affecting 500+ individuals in a state</li>
-</ul>`,
-    },
-    {
-      track: "HIPAA" as const,
-      title: "Minimum Necessary Standard",
-      version: "1.3",
-      estMinutes: 25,
-      contentMarkdown: `<h2>Minimum Necessary Standard</h2>
-<p>The Minimum Necessary Standard requires covered entities to make reasonable efforts to limit PHI to the minimum necessary to accomplish the intended purpose.</p>
-<h3>When Does It Apply?</h3>
-<p>This standard applies to all uses and disclosures <em>except</em>:</p>
-<ul>
-<li>Disclosures to or requests by a health care provider for treatment</li>
-<li>Uses or disclosures made to the individual</li>
-<li>Disclosures made pursuant to an authorization</li>
-<li>Uses or disclosures required for HIPAA compliance</li>
-<li>Disclosures to HHS for enforcement</li>
-</ul>
-<h3>Implementation Steps</h3>
-<ol>
-<li>Identify who needs access to PHI</li>
-<li>Define the level of access for each role</li>
-<li>Implement role-based access controls</li>
-<li>Regularly review and audit access</li>
-</ol>`,
-    },
-    {
-      track: "HIPAA" as const,
-      title: "Patient Rights",
-      version: "1.8",
-      estMinutes: 35,
-      contentMarkdown: `<h2>Patient Rights Under HIPAA</h2>
-<p>HIPAA gives patients significant rights regarding their health information.</p>
-<h3>Core Rights</h3>
-<h4>Right to Access</h4>
-<p>Patients have the right to inspect and obtain a copy of their PHI maintained in a designated record set. The covered entity must act within 30 days of the request.</p>
-<h4>Right to Amendment</h4>
-<p>Patients may request amendments to their PHI if they believe it is incorrect or incomplete. The entity has 60 days to respond.</p>
-<h4>Right to Accounting of Disclosures</h4>
-<p>Patients can request a list of disclosures of their PHI made by the covered entity in the prior six years.</p>
-<h4>Right to Request Restrictions</h4>
-<p>Patients may request restrictions on uses and disclosures of their PHI for treatment, payment, or healthcare operations.</p>
-<h4>Right to Confidential Communications</h4>
-<p>Patients can request to receive communications about their health information by alternative means or at alternative locations.</p>`,
-    },
-  ];
-
-  const oshaModules = [
-    {
-      track: "OSHA" as const,
-      title: "Bloodborne Pathogens",
-      version: "3.0",
-      estMinutes: 60,
-      contentMarkdown: `<h2>Bloodborne Pathogens Standard (29 CFR 1910.1030)</h2>
-<p>This standard is designed to protect workers from health hazards caused by bloodborne pathogens and to reduce their risk of exposure.</p>
-<h3>Key Bloodborne Pathogens</h3>
-<ul>
-<li><strong>HBV</strong> (Hepatitis B Virus)</li>
-<li><strong>HCV</strong> (Hepatitis C Virus)</li>
-<li><strong>HIV</strong> (Human Immunodeficiency Virus)</li>
-</ul>
-<h3>Exposure Control Plan</h3>
-<p>Every dental practice must have a written Exposure Control Plan that includes:</p>
-<ol>
-<li>Exposure determination by job classification</li>
-<li>Schedule and method of implementation</li>
-<li>Procedure for evaluating exposure incidents</li>
-</ol>
-<h3>Universal Precautions</h3>
-<p>Treat all human blood and certain body fluids as if known to be infectious. This is the foundation of infection control in dental settings.</p>`,
-    },
-    {
-      track: "OSHA" as const,
-      title: "Hazard Communication (GHS)",
-      version: "2.2",
-      estMinutes: 40,
-      contentMarkdown: `<h2>Hazard Communication Standard (HazCom/GHS)</h2>
-<p>The Hazard Communication Standard ensures that chemical hazards in the workplace are identified and communicated to all workers.</p>
-<h3>Key Requirements</h3>
-<ul>
-<li><strong>Safety Data Sheets (SDS)</strong>: Must be maintained for every hazardous chemical in the workplace</li>
-<li><strong>Labels</strong>: All containers must be properly labeled with GHS-compliant labels</li>
-<li><strong>Training</strong>: Workers must be trained on chemical hazards before exposure</li>
-</ul>
-<h3>GHS Label Elements</h3>
-<ol>
-<li>Product identifier</li>
-<li>Signal word (Danger or Warning)</li>
-<li>Hazard statements</li>
-<li>Pictograms</li>
-<li>Precautionary statements</li>
-<li>Supplier identification</li>
-</ol>
-<h3>Common Dental Office Chemicals</h3>
-<p>Dental offices commonly use glutaraldehyde, formaldehyde, mercury, nitrous oxide, and various disinfectants - all requiring proper SDS documentation.</p>`,
-    },
-    {
-      track: "OSHA" as const,
-      title: "Personal Protective Equipment (PPE)",
-      version: "2.0",
-      estMinutes: 35,
-      contentMarkdown: `<h2>Personal Protective Equipment</h2>
-<p>PPE is equipment worn to minimize exposure to hazards that cause serious workplace injuries and illnesses.</p>
-<h3>PPE in Dental Settings</h3>
-<ul>
-<li><strong>Gloves</strong>: Examination gloves for patient contact; heavy-duty utility gloves for cleaning</li>
-<li><strong>Masks</strong>: Surgical masks, N95 respirators when indicated</li>
-<li><strong>Eye Protection</strong>: Safety glasses, goggles, or face shields</li>
-<li><strong>Protective Clothing</strong>: Gowns, lab coats, or clinic jackets</li>
-</ul>
-<h3>Employer Responsibilities</h3>
-<ol>
-<li>Provide appropriate PPE at no cost to employees</li>
-<li>Ensure proper fit and condition of PPE</li>
-<li>Train employees on proper use, maintenance, and disposal</li>
-<li>Replace damaged or worn PPE promptly</li>
-</ol>
-<h3>Employee Responsibilities</h3>
-<ol>
-<li>Wear PPE as required</li>
-<li>Report damaged or defective PPE</li>
-<li>Follow proper donning and doffing procedures</li>
-</ol>`,
-    },
-    {
-      track: "OSHA" as const,
-      title: "Exposure Control Plan",
-      version: "1.8",
-      estMinutes: 45,
-      contentMarkdown: `<h2>Exposure Control Plan</h2>
-<p>An Exposure Control Plan (ECP) is a written document that outlines the steps an employer will take to eliminate or minimize occupational exposures to blood or OPIM.</p>
-<h3>Required Elements</h3>
-<ol>
-<li><strong>Exposure Determination</strong>: List all job classifications where occupational exposure occurs</li>
-<li><strong>Methods of Compliance</strong>: Universal precautions, engineering controls, work practice controls</li>
-<li><strong>Hepatitis B Vaccination</strong>: Must be offered within 10 working days of assignment</li>
-<li><strong>Post-Exposure Evaluation</strong>: Procedures following an exposure incident</li>
-<li><strong>Communication of Hazards</strong>: Labels, signs, and training</li>
-<li><strong>Recordkeeping</strong>: Medical records, training records, sharps injury log</li>
-</ol>
-<h3>Annual Review</h3>
-<p>The ECP must be reviewed and updated at least annually to reflect changes in tasks, procedures, and technology.</p>`,
-    },
-  ];
-
-  const createdModules: Record<string, string> = {};
-
-  for (const mod of [...hipaaModules, ...oshaModules]) {
-    const created = await storage.createModule({
-      ...mod,
-      moduleTrack: mod.track,
-      source: "LIBRARY",
-      status: "PUBLISHED",
-      publishedAt: new Date(),
-    });
-    createdModules[mod.title] = created.id;
-  }
-
-  const quizData: Record<string, { prompt: string; options: string[]; correctIndex: number; explanation: string }[]> = {
-    "Privacy Rule Fundamentals": [
-      { prompt: "What does PHI stand for?", options: ["Protected Health Information", "Public Health Insurance", "Patient Health Identifier", "Private Healthcare Index"], correctIndex: 0, explanation: "PHI stands for Protected Health Information." },
-      { prompt: "Which of the following is a covered entity under HIPAA?", options: ["A restaurant", "A health care provider", "A car dealership", "A school"], correctIndex: 1, explanation: "Health care providers who transmit information electronically are covered entities." },
-      { prompt: "How long does a covered entity have to respond to a patient's access request?", options: ["15 days", "30 days", "60 days", "90 days"], correctIndex: 1, explanation: "The covered entity must act within 30 days." },
-      { prompt: "PHI may be used without patient authorization for which purpose?", options: ["Marketing", "Treatment", "Research", "Fundraising"], correctIndex: 1, explanation: "Treatment, payment, and healthcare operations don't require authorization." },
-      { prompt: "Who is a Business Associate under HIPAA?", options: ["Any employee", "A patient's family member", "A person performing functions involving PHI for a covered entity", "A government official"], correctIndex: 2, explanation: "Business associates perform functions involving PHI on behalf of covered entities." },
-    ],
-    "Security Rule Essentials": [
-      { prompt: "What type of PHI does the Security Rule specifically protect?", options: ["Paper PHI", "Electronic PHI (ePHI)", "Verbal PHI", "All PHI"], correctIndex: 1, explanation: "The Security Rule specifically protects electronic PHI." },
-      { prompt: "Which is NOT a type of safeguard required by the Security Rule?", options: ["Administrative", "Physical", "Financial", "Technical"], correctIndex: 2, explanation: "The three types are Administrative, Physical, and Technical." },
-      { prompt: "What is an example of an administrative safeguard?", options: ["Lock on a server room", "Data encryption", "Security training for staff", "Firewall installation"], correctIndex: 2, explanation: "Workforce security training is an administrative safeguard." },
-      { prompt: "What is required for access controls?", options: ["Unique user IDs", "Shared passwords", "No passwords", "Physical keys only"], correctIndex: 0, explanation: "Unique user identification is a required technical safeguard." },
-      { prompt: "How often should a risk analysis be performed?", options: ["Once ever", "Only after a breach", "Regularly/periodically", "Every 5 years"], correctIndex: 2, explanation: "Risk analyses should be performed regularly." },
-    ],
-    "Breach Notification": [
-      { prompt: "Within how many days must individuals be notified of a breach?", options: ["30 days", "60 days", "90 days", "120 days"], correctIndex: 1, explanation: "Individual notification must occur within 60 days." },
-      { prompt: "Media notification is required when a breach affects how many individuals?", options: ["100+", "250+", "500+", "1000+"], correctIndex: 2, explanation: "Media notice is required for breaches affecting 500+ individuals in a state." },
-      { prompt: "What is the first step in a breach investigation?", options: ["Notify the media", "Conduct a risk assessment", "Terminate the employee", "Delete the records"], correctIndex: 1, explanation: "A risk assessment must be conducted to determine if a breach occurred." },
-      { prompt: "Which factor is considered in a breach risk assessment?", options: ["Cost of the breach", "Nature and extent of PHI involved", "Age of the patient", "Time of day"], correctIndex: 1, explanation: "The nature and extent of PHI is a key risk factor." },
-      { prompt: "Breaches affecting fewer than 500 individuals must be reported to HHS:", options: ["Immediately", "Within 60 days", "Annually", "Never"], correctIndex: 2, explanation: "These are reported annually to HHS." },
-    ],
-    "Minimum Necessary Standard": [
-      { prompt: "The Minimum Necessary Standard does NOT apply to:", options: ["Payment processing", "Healthcare operations", "Treatment disclosures", "Insurance claims"], correctIndex: 2, explanation: "Treatment disclosures are exempt from the minimum necessary standard." },
-      { prompt: "What is the goal of the Minimum Necessary Standard?", options: ["Eliminate all PHI sharing", "Limit PHI to what's needed", "Encrypt all data", "Train all staff"], correctIndex: 1, explanation: "The goal is to limit PHI to the minimum necessary for the purpose." },
-      { prompt: "Role-based access controls support which standard?", options: ["Breach notification", "Minimum necessary", "Business associate", "Privacy notice"], correctIndex: 1, explanation: "Role-based access helps implement the minimum necessary standard." },
-      { prompt: "Who determines what constitutes minimum necessary?", options: ["The patient", "The covered entity", "HHS only", "State government"], correctIndex: 1, explanation: "The covered entity determines minimum necessary for routine disclosures." },
-      { prompt: "The standard requires:", options: ["Reasonable efforts to limit PHI", "No sharing of PHI ever", "Patient consent for all uses", "Government approval"], correctIndex: 0, explanation: "Reasonable efforts to limit PHI are required." },
-    ],
-    "Patient Rights": [
-      { prompt: "Patients have the right to request amendments within:", options: ["No time limit", "30 days", "As long as records exist", "1 year"], correctIndex: 2, explanation: "Patients can request amendments as long as the entity maintains the records." },
-      { prompt: "A covered entity must respond to an amendment request within:", options: ["30 days", "60 days", "90 days", "120 days"], correctIndex: 1, explanation: "The entity has 60 days to respond." },
-      { prompt: "The right to an accounting of disclosures covers the prior:", options: ["1 year", "3 years", "6 years", "10 years"], correctIndex: 2, explanation: "Patients can request accounting for the prior six years." },
-      { prompt: "Can a patient restrict disclosures to their health plan?", options: ["Never", "Yes, if they pay in full", "Only with court order", "Only for mental health"], correctIndex: 1, explanation: "Patients can restrict disclosures if they pay out of pocket in full." },
-      { prompt: "Confidential communications means:", options: ["All communications are encrypted", "Patients can choose how to be contacted", "Only letters are used", "No phone calls"], correctIndex: 1, explanation: "Patients can request alternative means or locations for communications." },
-    ],
-    "Bloodborne Pathogens": [
-      { prompt: "Which is a bloodborne pathogen?", options: ["Influenza", "HIV", "Tuberculosis", "Measles"], correctIndex: 1, explanation: "HIV is a bloodborne pathogen." },
-      { prompt: "Universal Precautions means:", options: ["Only wearing gloves", "Treating all blood as infectious", "Avoiding all patient contact", "Using antibiotics"], correctIndex: 1, explanation: "Universal Precautions treats all blood/body fluids as potentially infectious." },
-      { prompt: "Hepatitis B vaccination must be offered within:", options: ["24 hours", "10 working days", "30 days", "90 days"], correctIndex: 1, explanation: "HBV vaccination must be offered within 10 working days of assignment." },
-      { prompt: "The Exposure Control Plan must be reviewed:", options: ["Monthly", "Quarterly", "Annually", "Every 5 years"], correctIndex: 2, explanation: "The ECP must be reviewed and updated at least annually." },
-      { prompt: "Who is responsible for providing PPE?", options: ["The employee", "The employer", "OSHA", "Insurance company"], correctIndex: 1, explanation: "Employers must provide PPE at no cost to employees." },
-      { prompt: "What is OPIM?", options: ["Office Protocol for Infection Management", "Other Potentially Infectious Materials", "Occupational Prevention of Infectious Microbes", "Oral Pathogen Identification Method"], correctIndex: 1, explanation: "OPIM stands for Other Potentially Infectious Materials." },
-    ],
-    "Hazard Communication (GHS)": [
-      { prompt: "SDS stands for:", options: ["Standard Data Sheet", "Safety Data Sheet", "Security Document System", "Standard Delivery System"], correctIndex: 1, explanation: "SDS stands for Safety Data Sheet." },
-      { prompt: "How many sections does a GHS-compliant SDS have?", options: ["8", "12", "16", "20"], correctIndex: 2, explanation: "A GHS-compliant SDS has 16 sections." },
-      { prompt: "Which is a GHS signal word?", options: ["Caution", "Warning", "Notice", "Alert"], correctIndex: 1, explanation: "GHS signal words are Danger and Warning." },
-      { prompt: "When must HazCom training occur?", options: ["After an incident", "Before initial exposure", "Annually only", "Upon termination"], correctIndex: 1, explanation: "Training must occur before initial exposure to hazardous chemicals." },
-      { prompt: "Who must maintain SDSs?", options: ["The chemical manufacturer only", "OSHA", "The employer", "The employee"], correctIndex: 2, explanation: "Employers must maintain SDSs for every hazardous chemical in the workplace." },
-    ],
-    "Personal Protective Equipment (PPE)": [
-      { prompt: "Who pays for required PPE?", options: ["The employee", "The employer", "Insurance", "OSHA"], correctIndex: 1, explanation: "Employers must provide PPE at no cost to employees." },
-      { prompt: "When should PPE be replaced?", options: ["Never", "When damaged or worn", "Only annually", "Every shift"], correctIndex: 1, explanation: "PPE must be replaced when damaged or worn." },
-      { prompt: "Heavy-duty utility gloves are used for:", options: ["Patient examination", "Cleaning instruments", "Greeting patients", "Filing paperwork"], correctIndex: 1, explanation: "Utility gloves are used for instrument cleaning and surface disinfection." },
-      { prompt: "N95 respirators protect against:", options: ["Chemical splashes", "Airborne particles", "Radiation", "Noise"], correctIndex: 1, explanation: "N95 respirators filter airborne particles." },
-      { prompt: "Proper PPE donning order is:", options: ["Gloves first", "Mask first then gloves", "Gown, mask, eye protection, gloves", "Any order"], correctIndex: 2, explanation: "Proper order: gown, mask, eye protection, then gloves." },
-    ],
-    "Exposure Control Plan": [
-      { prompt: "An ECP must include:", options: ["Only training records", "Exposure determination by job classification", "Employee salaries", "Patient records"], correctIndex: 1, explanation: "Exposure determination by job classification is a required element." },
-      { prompt: "Engineering controls include:", options: ["Work practice policies", "Sharps disposal containers", "Training programs", "Written procedures"], correctIndex: 1, explanation: "Sharps disposal containers are an engineering control." },
-      { prompt: "The sharps injury log must include:", options: ["Employee salary", "Type of device involved", "Patient name", "Insurance information"], correctIndex: 1, explanation: "The log must include the type and brand of device involved." },
-      { prompt: "Medical records must be maintained for:", options: ["5 years", "Duration of employment + 30 years", "10 years", "Indefinitely"], correctIndex: 1, explanation: "Records must be kept for duration of employment plus 30 years." },
-      { prompt: "Post-exposure evaluation must be offered:", options: ["Within 24 hours", "At the next appointment", "Immediately", "Within a week"], correctIndex: 2, explanation: "Post-exposure evaluation must be offered immediately following an incident." },
-    ],
-  };
-
-  for (const [moduleTitle, questions] of Object.entries(quizData)) {
-    const moduleId = createdModules[moduleTitle];
-    if (!moduleId) continue;
-    for (const q of questions) {
-      await storage.createQuizQuestion({
-        moduleTemplateId: moduleId,
-        prompt: q.prompt,
-        options: q.options,
-        correctIndex: q.correctIndex,
-        explanation: q.explanation,
-      });
-    }
-  }
+  await seedLibraryModules();
 
   const customModule = await storage.createModule({
     track: "HIPAA" as const,
@@ -454,8 +995,11 @@ export async function seedDatabase() {
     });
   }
 
-  const allUsers = [owner, admin, compOfficer, staff1, staff2, staff3];
-  const moduleIds = Object.values(createdModules);
+  const allLibraryModules = await storage.getAllModules();
+  const hipaaFundamentals = allLibraryModules.find(m => m.source === "LIBRARY" && m.title.includes("HIPAA Fundamentals"));
+  const bbpModule = allLibraryModules.find(m => m.source === "LIBRARY" && m.title.includes("Bloodborne Pathogens"));
+  const securityRule = allLibraryModules.find(m => m.source === "LIBRARY" && m.title.includes("Security Rule"));
+  const ppeModule = allLibraryModules.find(m => m.source === "LIBRARY" && m.title.includes("PPE & Infection"));
 
   const thirtyDaysAgo = new Date();
   thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
@@ -468,38 +1012,35 @@ export async function seedDatabase() {
   const fiveDaysFromNow = new Date();
   fiveDaysFromNow.setDate(fiveDaysFromNow.getDate() + 5);
 
-  const privacyModuleId = createdModules["Privacy Rule Fundamentals"];
-  const securityModuleId = createdModules["Security Rule Essentials"];
-  const bbpModuleId = createdModules["Bloodborne Pathogens"];
-  const ppeModuleId = createdModules["Personal Protective Equipment (PPE)"];
+  if (hipaaFundamentals && bbpModule && securityRule && ppeModule) {
+    const a1 = await storage.createAssignment({ orgId: org.id, userId: owner.id, moduleTemplateId: hipaaFundamentals.id, dueDate: thirtyDaysAgo, status: "COMPLETED" });
+    const a2 = await storage.createAssignment({ orgId: org.id, userId: owner.id, moduleTemplateId: bbpModule.id, dueDate: fourteenDaysAgo, status: "COMPLETED" });
+    const a3 = await storage.createAssignment({ orgId: org.id, userId: admin.id, moduleTemplateId: hipaaFundamentals.id, dueDate: thirtyDaysAgo, status: "COMPLETED" });
+    const a4 = await storage.createAssignment({ orgId: org.id, userId: staff1.id, moduleTemplateId: hipaaFundamentals.id, dueDate: sevenDaysFromNow, status: "IN_PROGRESS" });
+    const a5 = await storage.createAssignment({ orgId: org.id, userId: staff1.id, moduleTemplateId: bbpModule.id, dueDate: fiveDaysFromNow, status: "NOT_STARTED" });
+    const a6 = await storage.createAssignment({ orgId: org.id, userId: staff2.id, moduleTemplateId: hipaaFundamentals.id, dueDate: fourteenDaysAgo, status: "OVERDUE" });
+    const a7 = await storage.createAssignment({ orgId: org.id, userId: staff2.id, moduleTemplateId: securityRule.id, dueDate: sevenDaysFromNow, status: "NOT_STARTED" });
+    const a8 = await storage.createAssignment({ orgId: org.id, userId: staff3.id, moduleTemplateId: ppeModule.id, dueDate: thirtyDaysFromNow, status: "NOT_STARTED" });
+    const a9 = await storage.createAssignment({ orgId: org.id, userId: compOfficer.id, moduleTemplateId: securityRule.id, dueDate: fourteenDaysAgo, status: "COMPLETED" });
 
-  const a1 = await storage.createAssignment({ orgId: org.id, userId: owner.id, moduleTemplateId: privacyModuleId, dueDate: thirtyDaysAgo, status: "COMPLETED" });
-  const a2 = await storage.createAssignment({ orgId: org.id, userId: owner.id, moduleTemplateId: bbpModuleId, dueDate: fourteenDaysAgo, status: "COMPLETED" });
-  const a3 = await storage.createAssignment({ orgId: org.id, userId: admin.id, moduleTemplateId: privacyModuleId, dueDate: thirtyDaysAgo, status: "COMPLETED" });
-  const a4 = await storage.createAssignment({ orgId: org.id, userId: staff1.id, moduleTemplateId: privacyModuleId, dueDate: sevenDaysFromNow, status: "IN_PROGRESS" });
-  const a5 = await storage.createAssignment({ orgId: org.id, userId: staff1.id, moduleTemplateId: bbpModuleId, dueDate: fiveDaysFromNow, status: "NOT_STARTED" });
-  const a6 = await storage.createAssignment({ orgId: org.id, userId: staff2.id, moduleTemplateId: privacyModuleId, dueDate: fourteenDaysAgo, status: "OVERDUE" });
-  const a7 = await storage.createAssignment({ orgId: org.id, userId: staff2.id, moduleTemplateId: securityModuleId, dueDate: sevenDaysFromNow, status: "NOT_STARTED" });
-  const a8 = await storage.createAssignment({ orgId: org.id, userId: staff3.id, moduleTemplateId: ppeModuleId, dueDate: thirtyDaysFromNow, status: "NOT_STARTED" });
-  const a9 = await storage.createAssignment({ orgId: org.id, userId: compOfficer.id, moduleTemplateId: securityModuleId, dueDate: fourteenDaysAgo, status: "COMPLETED" });
+    await storage.createQuizAttempt({ assignmentId: a1.id, userId: owner.id, completedAt: new Date(thirtyDaysAgo.getTime() - 86400000), score: 100, passed: true, answers: [] });
+    await storage.createQuizAttempt({ assignmentId: a2.id, userId: owner.id, completedAt: new Date(fourteenDaysAgo.getTime() - 86400000), score: 80, passed: true, answers: [] });
+    await storage.createQuizAttempt({ assignmentId: a3.id, userId: admin.id, completedAt: new Date(thirtyDaysAgo.getTime() - 86400000), score: 90, passed: true, answers: [] });
+    await storage.createQuizAttempt({ assignmentId: a9.id, userId: compOfficer.id, completedAt: new Date(fourteenDaysAgo.getTime() - 86400000), score: 95, passed: true, answers: [] });
 
-  await storage.createQuizAttempt({ assignmentId: a1.id, userId: owner.id, completedAt: new Date(thirtyDaysAgo.getTime() - 86400000), score: 100, passed: true, answers: [] });
-  await storage.createQuizAttempt({ assignmentId: a2.id, userId: owner.id, completedAt: new Date(fourteenDaysAgo.getTime() - 86400000), score: 80, passed: true, answers: [] });
-  await storage.createQuizAttempt({ assignmentId: a3.id, userId: admin.id, completedAt: new Date(thirtyDaysAgo.getTime() - 86400000), score: 90, passed: true, answers: [] });
-  await storage.createQuizAttempt({ assignmentId: a9.id, userId: compOfficer.id, completedAt: new Date(fourteenDaysAgo.getTime() - 86400000), score: 95, passed: true, answers: [] });
-
-  const certNum = () => `P4-${Date.now()}-${Math.random().toString(36).substr(2, 6).toUpperCase()}`;
-  await storage.createCertificate({ orgId: org.id, userId: owner.id, moduleTemplateId: privacyModuleId, assignmentId: a1.id, certificateNumber: certNum() });
-  await storage.createCertificate({ orgId: org.id, userId: owner.id, moduleTemplateId: bbpModuleId, assignmentId: a2.id, certificateNumber: certNum() });
-  await storage.createCertificate({ orgId: org.id, userId: admin.id, moduleTemplateId: privacyModuleId, assignmentId: a3.id, certificateNumber: certNum() });
-  await storage.createCertificate({ orgId: org.id, userId: compOfficer.id, moduleTemplateId: securityModuleId, assignmentId: a9.id, certificateNumber: certNum() });
+    const certNum = () => `P4-${Date.now()}-${Math.random().toString(36).substr(2, 6).toUpperCase()}`;
+    await storage.createCertificate({ orgId: org.id, userId: owner.id, moduleTemplateId: hipaaFundamentals.id, assignmentId: a1.id, certificateNumber: certNum() });
+    await storage.createCertificate({ orgId: org.id, userId: owner.id, moduleTemplateId: bbpModule.id, assignmentId: a2.id, certificateNumber: certNum() });
+    await storage.createCertificate({ orgId: org.id, userId: admin.id, moduleTemplateId: hipaaFundamentals.id, assignmentId: a3.id, certificateNumber: certNum() });
+    await storage.createCertificate({ orgId: org.id, userId: compOfficer.id, moduleTemplateId: securityRule.id, assignmentId: a9.id, certificateNumber: certNum() });
+  }
 
   await storage.createAuditEvent({ orgId: org.id, actorUserId: owner.id, type: "USER_LOGIN", metadata: { email: owner.email } });
   await storage.createAuditEvent({ orgId: org.id, actorUserId: owner.id, type: "STAFF_INVITED", metadata: { name: staff1.name, email: staff1.email } });
-  await storage.createAuditEvent({ orgId: org.id, actorUserId: owner.id, type: "ASSIGNMENT_CREATED", metadata: { module: "Privacy Rule Fundamentals", assignedTo: staff1.name } });
-  await storage.createAuditEvent({ orgId: org.id, actorUserId: owner.id, type: "CERTIFICATE_GENERATED", metadata: { module: "Privacy Rule Fundamentals", user: owner.name } });
+  await storage.createAuditEvent({ orgId: org.id, actorUserId: owner.id, type: "ASSIGNMENT_CREATED", metadata: { module: "HIPAA Fundamentals", assignedTo: staff1.name } });
+  await storage.createAuditEvent({ orgId: org.id, actorUserId: owner.id, type: "CERTIFICATE_GENERATED", metadata: { module: "HIPAA Fundamentals", user: owner.name } });
   await storage.createAuditEvent({ orgId: org.id, actorUserId: admin.id, type: "USER_LOGIN", metadata: { email: admin.email } });
-  await storage.createAuditEvent({ orgId: org.id, actorUserId: admin.id, type: "CERTIFICATE_GENERATED", metadata: { module: "Privacy Rule Fundamentals", user: admin.name } });
+  await storage.createAuditEvent({ orgId: org.id, actorUserId: admin.id, type: "CERTIFICATE_GENERATED", metadata: { module: "HIPAA Fundamentals", user: admin.name } });
 
   console.log("Seed data created successfully!");
 }

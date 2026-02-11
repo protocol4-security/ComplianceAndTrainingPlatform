@@ -39,7 +39,7 @@ export default function BuilderPage() {
   const { data: modules, isLoading } = useQuery<ModuleTemplate[]>({ queryKey: ["/api/builder/modules"] });
   const { data: customTracks } = useQuery<TrackLabel[]>({ queryKey: ["/api/builder/tracks"] });
 
-  const allTrackOptions = [...BUILT_IN_TRACKS, ...(customTracks?.map(t => t.name) || [])];
+  const allTrackOptions = ["CUSTOM", ...(customTracks?.map(t => t.name) || [])];
 
   const form = useForm<CreateForm>({
     resolver: zodResolver(createCustomModuleSchema),

@@ -1,0 +1,983 @@
+{
+  "modules": [
+    {
+      "track": "HIPAA",
+      "title": "HIPAA Fundamentals for Dental Offices (Privacy + Security Basics)",
+      "version": "1.0",
+      "estMinutes": 14,
+      "contentMarkdown": "# HIPAA Fundamentals for Dental Offices\n\n## Learning objectives\nBy the end of this module, you will be able to:\n- Define PHI and identify it in a dental office\n- Explain \"Minimum Necessary\" and apply it to daily work\n- Describe basic privacy and security behaviors expected of all staff\n- Recognize common HIPAA risks in front-desk, operatory, imaging, and billing workflows\n\n---\n\n## What HIPAA is (and why dentists get in trouble)\nHIPAA exists to protect **patient health information** and to ensure organizations can **prove** they protect it.\n\nIn a small dental office, HIPAA problems usually come from:\n- **Oversharing** (talking too loudly, discussing treatment publicly)\n- **Misdirected messages** (wrong email/text recipient)\n- **Weak access control** (shared logins, no screen locks)\n- **Vendor sprawl** (new tools handling PHI without controls)\n\nHIPAA compliance is not about being perfect; it’s about **consistent, documented safeguards**.\n\n---\n\n## What counts as PHI in a dental office\n**PHI (Protected Health Information)** is health information that can identify a person.\n\nIn dentistry, PHI commonly includes:\n- Patient name + appointment reason (e.g., “root canal consult”)\n- Treatment notes, perio charting, diagnosis codes\n- X-rays, intraoral photos, scans\n- Insurance info, claims, EOB details\n- Phone number, email, address **when tied to care**\n\n### Quick rule\nIf it answers either of these, treat it like PHI:\n1) “Who is the patient?”\n2) “What is happening medically/dentally?”\n\n---\n\n## Minimum Necessary (how to apply it)\n**Minimum Necessary** means you access/use/share only what you need for your job.\n\nDental examples:\n- Front desk verifies appointment and insurance → does not need clinical notes\n- Assistant prepping a room → may need schedule + procedure type, not full history\n- Billing → needs codes and insurance details, not unrelated clinical photos\n\n**Good habit:** Before opening a chart or sharing details, ask: *“Do I need this to do my task?”*\n\n---\n\n## Privacy behaviors (everyday rules)\n### Conversations\n- Avoid discussing treatment details in waiting areas\n- Lower your voice, move to a private area when needed\n- Don’t “teach” by talking about identifiable patient cases\n\n### Paper\n- Don’t leave printouts where patients can see them\n- Flip schedules, use screen privacy, and shred PHI per policy\n\n### Screens\n- Lock your screen when stepping away\n- Keep monitors angled away from public view\n\n### Access\n- Use your own login (never share credentials)\n- Log out of shared workstations when done\n\n---\n\n## Security behaviors (what the office expects)\nYou are part of the office’s security system.\n\n- Don’t reuse passwords across sites\n- Watch for suspicious emails (invoices, login resets, “urgent” requests)\n- Report strange pop-ups, ransomware warnings, or unusual access\n- Never install software without approval\n\n---\n\n## Dental scenario: front desk phone call\nA caller asks: “Did my wife get her extraction today?”\n\nSafe response:\n- Verify authorization and identity first\n- Offer a call-back process or ask the patient to contact you directly\n\nUnsafe response:\n- “Yes, she did, and she needs antibiotics.”\n\n---\n\n## Key takeaways\n- PHI is everywhere in a dental office; treat it carefully.\n- Minimum Necessary reduces risk.\n- Lock screens, use unique logins, and avoid public disclosures.\n- When unsure: pause and ask your compliance lead.\n",
+      "quiz": [
+        {
+          "prompt": "Which example is most clearly PHI in a dental office?",
+          "options": [
+            "A flyer about brushing technique",
+            "A schedule showing patient names and procedure types",
+            "An invoice from an office-supply vendor with no patient names",
+            "A general price list for cleanings"
+          ],
+          "correctIndex": 1,
+          "explanation": "Names tied to procedure/visit context is identifiable health information."
+        },
+        {
+          "prompt": "\"Minimum Necessary\" means:",
+          "options": [
+            "Access only the PHI you need for your job task",
+            "Share PHI freely inside the office",
+            "Only dentists must follow HIPAA rules",
+            "Never disclose PHI to anyone"
+          ],
+          "correctIndex": 0,
+          "explanation": "Minimum Necessary limits access/use/disclosure to what’s required."
+        },
+        {
+          "prompt": "Best practice when leaving a workstation unattended is to:",
+          "options": [
+            "Turn off the monitor only",
+            "Lock the screen or log out",
+            "Ask someone to watch it",
+            "Leave it if you’ll be back in 2 minutes"
+          ],
+          "correctIndex": 1,
+          "explanation": "Unattended access is a common source of HIPAA violations."
+        },
+        {
+          "prompt": "A risky behavior at the front desk is:",
+          "options": [
+            "Calling a patient's first name",
+            "Discussing diagnosis details in the waiting room",
+            "Scheduling a follow-up visit",
+            "Confirming office hours"
+          ],
+          "correctIndex": 1,
+          "explanation": "Treatment/diagnosis disclosures in public areas create privacy risk."
+        },
+        {
+          "prompt": "Shared logins are a problem because they:",
+          "options": [
+            "Make computers slower",
+            "Prevent accountability and auditability",
+            "Are required by HIPAA",
+            "Increase printer costs"
+          ],
+          "correctIndex": 1,
+          "explanation": "Unique user IDs support accountability and investigations."
+        },
+        {
+          "prompt": "If you’re unsure whether something is PHI, you should:",
+          "options": [
+            "Assume it’s fine",
+            "Treat it as PHI and ask the compliance lead if needed",
+            "Post it to a group chat for advice",
+            "Ask the patient later"
+          ],
+          "correctIndex": 1,
+          "explanation": "Default to protecting information when uncertain."
+        },
+        {
+          "prompt": "Which is the strongest proof of training during an audit?",
+          "options": [
+            "A verbal statement from the owner",
+            "A dated completion log tied to the staff member and module version",
+            "A poster in the break room",
+            "A policy binder with no signatures"
+          ],
+          "correctIndex": 1,
+          "explanation": "Auditors want objective records: who, what version, and when."
+        },
+        {
+          "prompt": "A common HIPAA failure in small practices is:",
+          "options": [
+            "Using too many paper charts",
+            "Misdirected emails/texts and accidental disclosures",
+            "Having a receptionist",
+            "Scheduling too many appointments"
+          ],
+          "correctIndex": 1,
+          "explanation": "Wrong-recipient communications cause many reportable incidents."
+        }
+      ]
+    },
+
+    {
+      "track": "HIPAA",
+      "title": "HIPAA Privacy Rule in Dentistry (Permitted Uses, Disclosures, and Patient Rights)",
+      "version": "1.0",
+      "estMinutes": 16,
+      "contentMarkdown": "# HIPAA Privacy Rule in Dentistry\n\n## Learning objectives\nYou will learn to:\n- Explain when PHI can be used/disclosed for treatment, payment, and operations (TPO)\n- Apply privacy habits in front-desk, hallway, and operatory settings\n- Recognize key patient rights related to their records\n- Avoid common disclosure mistakes with family members and vendors\n\n---\n\n## The core idea\nThe Privacy Rule controls **how PHI can be used or disclosed**.\n\nMost day-to-day dental disclosures fall into:\n- **Treatment**: coordinating care (referrals, specialists)\n- **Payment**: insurance claims, billing\n- **Operations**: quality improvement, training, internal management\n\nSome disclosures require **written authorization** (often marketing-related).\n\n---\n\n## High-risk disclosure zones in a dental office\n### 1) Waiting room and front desk\n- Speak quietly\n- Avoid discussing treatment plans or diagnoses publicly\n- Consider a private area for sensitive billing issues\n\n### 2) Hallways/operatories\n- Don’t discuss identifiable cases where others can hear\n- Close doors when discussing sensitive information\n\n### 3) Printed materials\n- Don’t leave schedules, superbills, or charts visible\n- Retrieve printouts immediately\n\n---\n\n## Patient rights (what staff should know)\nPatients commonly have the right to:\n- **Access** their records (follow office procedure)\n- Request an **amendment** (office must respond via process)\n- Request **confidential communications** (reasonable requests)\n\nYou do not need to be a lawyer—your job is to **follow the office process** and escalate requests appropriately.\n\n---\n\n## Family members and identity verification\nA frequent mistake is assuming a spouse/parent can receive details.\n\nSafer approach:\n- Verify identity\n- Confirm the patient has authorized disclosures to that person (per office policy)\n- Provide only what is appropriate under policy\n\n---\n\n## Dental scenarios\n### Scenario A: patient in the lobby\nPatient asks loudly: “What did my X-ray show?”\n\nBetter:\n- “Let’s step to a private area and I’ll help.”\n\n### Scenario B: records request\nCaller claims they are the patient and requests records emailed.\n\nBetter:\n- Follow identity verification and your records request process; use approved secure methods.\n\n---\n\n## Key takeaways\n- Use TPO as your mental map.\n- Marketing-style disclosures usually need signed authorization.\n- Verify identity and follow processes.\n- Privacy is about limiting who can overhear or see PHI.\n",
+      "quiz": [
+        {
+          "prompt": "Which disclosure is generally permitted under HIPAA without special authorization?",
+          "options": [
+            "Sending a patient’s story to a marketing agency",
+            "Sharing treatment information with a specialist for referral",
+            "Posting a patient’s photo online to promote whitening",
+            "Selling a patient list to another business"
+          ],
+          "correctIndex": 1,
+          "explanation": "Treatment-related disclosures are commonly permitted (TPO)."
+        },
+        {
+          "prompt": "A patient requests a copy of their dental records. The best response is to:",
+          "options": [
+            "Refuse because records belong to the practice",
+            "Follow the office’s records request process and verify identity",
+            "Only provide if the patient pays cash",
+            "Only provide to family members"
+          ],
+          "correctIndex": 1,
+          "explanation": "Patients have access rights; identity verification and procedure matter."
+        },
+        {
+          "prompt": "The riskiest front desk behavior is:",
+          "options": [
+            "Calling a first name",
+            "Discussing diagnosis/procedure details in the waiting area",
+            "Scheduling a follow-up visit",
+            "Confirming office hours"
+          ],
+          "correctIndex": 1,
+          "explanation": "Public diagnosis discussion is an avoidable disclosure."
+        },
+        {
+          "prompt": "Confidential communications requests (e.g., call only a certain number) should be:",
+          "options": [
+            "Ignored unless the patient is a VIP",
+            "Accommodated when reasonable and documented per policy",
+            "Always refused",
+            "Handled verbally without documentation"
+          ],
+          "correctIndex": 1,
+          "explanation": "Reasonable requests should be accommodated and recorded."
+        },
+        {
+          "prompt": "A spouse calls asking about treatment details. The safest first step is:",
+          "options": [
+            "Provide details because they are family",
+            "Verify authorization/permission and identity before disclosing",
+            "Share everything except diagnosis",
+            "Email records immediately"
+          ],
+          "correctIndex": 1,
+          "explanation": "Do not assume family authorization; verify first."
+        },
+        {
+          "prompt": "Posting a patient testimonial with identifying information usually requires:",
+          "options": [
+            "No permission",
+            "Written HIPAA authorization for that disclosure",
+            "Only verbal permission",
+            "A staff vote"
+          ],
+          "correctIndex": 1,
+          "explanation": "Marketing disclosures typically require written authorization."
+        },
+        {
+          "prompt": "A safer alternative for sensitive billing discussions is:",
+          "options": [
+            "Talking louder",
+            "Moving to a private area or limiting details",
+            "Asking other patients to leave",
+            "Texting details unencrypted"
+          ],
+          "correctIndex": 1,
+          "explanation": "Privacy-friendly methods reduce incidental disclosure."
+        },
+        {
+          "prompt": "If a patient asks to amend their record, the office should:",
+          "options": [
+            "Delete the original record",
+            "Follow the amendment process and document the outcome",
+            "Refuse all amendments",
+            "Only accept amendments verbally"
+          ],
+          "correctIndex": 1,
+          "explanation": "Amendments require a documented workflow; originals aren’t simply deleted."
+        }
+      ]
+    },
+
+    {
+      "track": "HIPAA",
+      "title": "HIPAA Security Rule (Safeguards for Dental Offices: Admin, Physical, Technical)",
+      "version": "1.0",
+      "estMinutes": 18,
+      "contentMarkdown": "# HIPAA Security Rule for Dental Offices\n\n## Learning objectives\nYou will be able to:\n- Distinguish administrative, physical, and technical safeguards\n- Apply least privilege and safe workstation behavior\n- Recognize device and backup risks in dental workflows\n- Identify early warning signs of account compromise or malware\n\n---\n\n## What the Security Rule protects\nThe Security Rule focuses on **electronic PHI (ePHI)**.\nIn dental offices, ePHI is present in:\n- Practice management systems\n- Imaging systems and workstations\n- Cloud backups\n- Email systems\n- Scanners and multi-function printers\n\n---\n\n## Administrative safeguards (process + management)\nAdministrative safeguards include:\n- Assigning a **security officer** or responsible lead\n- Training workforce regularly\n- Having an incident response process\n- Performing risk analysis and managing risk\n\n### Practical office actions\n- New hires receive security training quickly\n- Access is removed when staff leave\n- Vendor access is documented and controlled\n\n---\n\n## Physical safeguards (your environment)\nPhysical safeguards include:\n- Keeping monitors away from public view\n- Securing network gear / server closets\n- Protecting paper printouts containing ePHI\n- Safe device disposal (old PCs, drives)\n\n---\n\n## Technical safeguards (systems + controls)\nTechnical safeguards include:\n- Unique user IDs\n- Strong authentication (MFA where possible)\n- Role-based access (least privilege)\n- Audit logs\n- Encryption (where feasible)\n- Automatic logoff\n\n---\n\n## Dental-specific risks\n### Imaging workstations\nX-rays, scans, and images can be PHI—protect workstations like you protect charts.\n\n### Shared operatories\nStaff switching rooms → lock screens and log out.\n\n### Backups\nBackups often contain everything. Treat backups as highly sensitive and restrict access.\n\n### Email compromise\nIf an email account is compromised, attackers can:\n- Reset passwords on other systems\n- Search inbox for patient data\n- Send fraudulent invoices\n\n---\n\n## Red flags to report immediately\n- Login prompts you didn’t initiate\n- Password reset emails you didn’t request\n- Unusual pop-ups, encryption messages, or missing files\n- Vendor asking for broad access outside normal process\n\n---\n\n## Key takeaways\n- Security is layered: administrative + physical + technical.\n- Least privilege prevents accidental access and limits breach impact.\n- Backups and email are high-value targets.\n- Report red flags early.\n",
+      "quiz": [
+        {
+          "prompt": "Which is a technical safeguard?",
+          "options": [
+            "A written incident response policy",
+            "Unique user IDs and role-based access in the practice system",
+            "A locked supply cabinet",
+            "Staff training posters"
+          ],
+          "correctIndex": 1,
+          "explanation": "Access controls/unique IDs are technical safeguards."
+        },
+        {
+          "prompt": "Least privilege means:",
+          "options": [
+            "Everyone gets admin access to avoid delays",
+            "Users get the minimum access needed to perform their role",
+            "Only dentists can access any ePHI",
+            "No one can access records"
+          ],
+          "correctIndex": 1,
+          "explanation": "Least privilege reduces misuse and limits exposure."
+        },
+        {
+          "prompt": "Why are audit logs important?",
+          "options": [
+            "They speed up computers",
+            "They provide evidence of access and help detect inappropriate activity",
+            "They replace passwords",
+            "They encrypt emails automatically"
+          ],
+          "correctIndex": 1,
+          "explanation": "Logs support investigations and demonstrate oversight."
+        },
+        {
+          "prompt": "Which is a physical safeguard example?",
+          "options": [
+            "Assigning a security officer",
+            "Positioning screens away from public view and locking server/network areas",
+            "Using a strong password policy",
+            "Running annual training"
+          ],
+          "correctIndex": 1,
+          "explanation": "Physical protections involve the workspace and equipment security."
+        },
+        {
+          "prompt": "Backups should be protected because:",
+          "options": [
+            "They are never accessed",
+            "They often contain large amounts of ePHI and can be targeted or leaked",
+            "They reduce printer costs",
+            "HIPAA doesn’t apply to backups"
+          ],
+          "correctIndex": 1,
+          "explanation": "Backups are high-value data stores and must be controlled."
+        },
+        {
+          "prompt": "A suspicious login alert on an admin account should be treated as:",
+          "options": [
+            "Normal",
+            "A security red flag to report immediately",
+            "Only an IT issue next month",
+            "Not relevant in small offices"
+          ],
+          "correctIndex": 1,
+          "explanation": "Admin compromise can lead to broad access and rapid damage."
+        },
+        {
+          "prompt": "Automatic logoff is useful because it:",
+          "options": [
+            "Deletes files",
+            "Prevents unauthorized access when someone walks away",
+            "Blocks all phishing",
+            "Removes need for passwords"
+          ],
+          "correctIndex": 1,
+          "explanation": "It reduces unattended session risk."
+        },
+        {
+          "prompt": "A strong security practice for work accounts is:",
+          "options": [
+            "Sharing passwords to help coworkers",
+            "Using MFA and unique passwords",
+            "Using the same password everywhere",
+            "Storing passwords in plain text notes"
+          ],
+          "correctIndex": 1,
+          "explanation": "MFA + unique passwords reduces account takeover risk."
+        }
+      ]
+    },
+
+    {
+      "track": "HIPAA",
+      "title": "Incident Response & Breach Handling (Dental Office Playbook)",
+      "version": "1.0",
+      "estMinutes": 16,
+      "contentMarkdown": "# Incident Response & Breach Handling\n\n## Learning objectives\nYou will learn to:\n- Recognize incidents vs. confirmed breaches\n- Follow the first-response steps to contain and report\n- Document key facts an office needs for decisions\n- Avoid \"covering up\" mistakes (which increases risk)\n\n---\n\n## Incident vs breach (plain language)\n- **Incident:** Something happened that *could* involve PHI (lost device, wrong email, suspicious access).\n- **Breach:** An impermissible use/disclosure of unsecured PHI that is not allowed under HIPAA, unless it can be shown the risk is low.\n\nYour job is not to decide “breach or not.” Your job is to **report quickly**.\n\n---\n\n## First 60 minutes: what to do\n1) **Contain**\n   - Stop further exposure (disconnect device, recall email, disable account if instructed)\n2) **Notify**\n   - Tell your designated privacy/security lead immediately\n3) **Preserve**\n   - Don’t delete evidence (emails, logs). Take screenshots if needed.\n4) **Document**\n   - What happened, when, who, what PHI might be involved\n\n---\n\n## Common dental incidents\n- Email sent to wrong patient\n- Text with treatment details sent to wrong number\n- Laptop/phone lost (especially if used for patient communication)\n- Ransomware on imaging workstation\n- Suspicious login to practice management portal\n\n---\n\n## Documentation checklist\nCapture:\n- Date/time discovered\n- How it was discovered\n- Systems involved\n- Type of PHI (names, treatment details, insurance)\n- Approximate number of patients\n- Containment actions taken\n\n---\n\n## What not to do\n- Do not delete emails to “hide” mistakes\n- Do not delay reporting\n- Do not contact the wrong recipient aggressively—follow the office plan\n\n---\n\n## Key takeaways\n- Report fast. Early containment prevents larger incidents.\n- Keep evidence. Document facts.\n- Use the office process. Don’t improvise.\n",
+      "quiz": [
+        {
+          "prompt": "An incident is best described as:",
+          "options": [
+            "Only events confirmed as breaches",
+            "Any event that could affect PHI, even if not confirmed",
+            "Only physical break-ins",
+            "Only malware infections"
+          ],
+          "correctIndex": 1,
+          "explanation": "Incidents include potential exposures that require investigation."
+        },
+        {
+          "prompt": "First priority after discovering PHI may have been sent to the wrong recipient is:",
+          "options": [
+            "Ignore it",
+            "Contain/mitigate, notify the lead, and document",
+            "Delete your sent email",
+            "Ask the patient to forgive you"
+          ],
+          "correctIndex": 1,
+          "explanation": "Containment + reporting + documentation is the correct order of operations."
+        },
+        {
+          "prompt": "Why is preserving evidence important?",
+          "options": [
+            "It’s only for large organizations",
+            "It supports investigation and accurate decision-making",
+            "It makes the incident worse",
+            "It prevents phishing forever"
+          ],
+          "correctIndex": 1,
+          "explanation": "You need facts and logs to determine scope and mitigation."
+        },
+        {
+          "prompt": "Ransomware suspected on an imaging computer: best immediate action is to:",
+          "options": [
+            "Keep using it",
+            "Disconnect from network and notify the incident lead",
+            "Pay immediately",
+            "Delete random files"
+          ],
+          "correctIndex": 1,
+          "explanation": "Isolation can prevent spread; then follow the plan."
+        },
+        {
+          "prompt": "A staff member delays reporting a misdirected text because they're embarrassed. This is risky because:",
+          "options": [
+            "It’s not risky",
+            "Delay reduces containment options and increases harm",
+            "Auditors don’t care",
+            "It helps privacy"
+          ],
+          "correctIndex": 1,
+          "explanation": "Delay can worsen exposure and reduces response effectiveness."
+        },
+        {
+          "prompt": "A lost encrypted laptop generally indicates:",
+          "options": [
+            "Higher risk than an unencrypted laptop",
+            "Lower probability of compromise than an unencrypted laptop",
+            "It can’t be an incident",
+            "It automatically requires public notification"
+          ],
+          "correctIndex": 1,
+          "explanation": "Encryption can reduce likelihood of compromise."
+        },
+        {
+          "prompt": "During incident documentation, the most important details include:",
+          "options": [
+            "Who is to blame",
+            "What happened, when, systems involved, and what PHI may be affected",
+            "Office gossip",
+            "Patient opinions"
+          ],
+          "correctIndex": 1,
+          "explanation": "Facts and scope are needed for response decisions."
+        },
+        {
+          "prompt": "When unsure whether something is a breach, staff should:",
+          "options": [
+            "Decide privately",
+            "Report through the office incident process promptly",
+            "Wait until the end of the week",
+            "Ask patients what they want"
+          ],
+          "correctIndex": 1,
+          "explanation": "Reporting triggers proper review and response."
+        }
+      ]
+    },
+
+    {
+      "track": "HIPAA",
+      "title": "Secure Communications (Email, Texting, Photos, Patient Messaging)",
+      "version": "1.0",
+      "estMinutes": 14,
+      "contentMarkdown": "# Secure Communications in a Dental Office\n\n## Learning objectives\nYou will learn to:\n- Reduce HIPAA risk when emailing, texting, and messaging patients\n- Identify what not to put in SMS and email subject lines\n- Avoid wrong-recipient disclosures\n- Apply safe practices for photos and attachments\n\n---\n\n## Core rule\nUse **approved channels** for PHI.\nIf you must communicate over a channel that might not be secure, **minimize PHI** and follow office policy.\n\n---\n\n## Texting (SMS)\n### Safer\n- “Please call our office regarding your appointment.”\n- “Reminder: you have an appointment tomorrow at 2 PM.”\n\n### Risky\n- “Your root canal on #14 is scheduled; take antibiotics.”\n- Sending photos/scans via normal SMS\n\nWhy? Normal SMS may not provide security controls, and wrong-number mistakes happen.\n\n---\n\n## Email\n### Best practices\n- Double-check recipients (especially autocomplete)\n- Avoid PHI in subject lines\n- Use secure attachments and approved sharing tools\n- Don’t forward patient info to personal email\n\n---\n\n## Photos and imaging\nDental photos can identify a patient (labels, metadata, unique features).\n\n- Use office-approved apps/tools\n- Don’t store clinical photos on personal devices\n- Don’t upload images to personal cloud accounts\n\n---\n\n## Wrong recipient prevention checklist\nBefore sending anything with PHI:\n- Verify recipient address/number\n- Confirm patient preferences and identity verification\n- Send the minimum necessary details\n\n---\n\n## Key takeaways\n- Default to minimal PHI.\n- Use approved secure tools.\n- Double-check recipients every time.\n",
+      "quiz": [
+        {
+          "prompt": "Which text message is generally safest?",
+          "options": [
+            "“Your X-ray shows an infection. Start antibiotics.”",
+            "“Please call our office—we need to discuss your treatment.”",
+            "“Your extraction on tooth #30 is tomorrow at 2.”",
+            "“Your balance for your procedure is $1,240.”"
+          ],
+          "correctIndex": 1,
+          "explanation": "It avoids PHI while still prompting contact."
+        },
+        {
+          "prompt": "A strong email practice is to:",
+          "options": [
+            "Include PHI in the subject line for clarity",
+            "Double-check recipients and minimize PHI",
+            "Use personal email for convenience",
+            "CC all staff"
+          ],
+          "correctIndex": 1,
+          "explanation": "Wrong-recipient emails are common; minimize PHI and verify recipients."
+        },
+        {
+          "prompt": "Photos can be PHI because:",
+          "options": [
+            "Photos are never PHI",
+            "They can identify a patient directly or indirectly",
+            "Only X-rays count as PHI",
+            "PHI only exists on paper"
+          ],
+          "correctIndex": 1,
+          "explanation": "Images can be identifiable or tied to a patient record."
+        },
+        {
+          "prompt": "Best practice before sending an attachment with PHI is:",
+          "options": [
+            "Send it quickly to avoid delays",
+            "Confirm recipient and use approved secure method",
+            "Send it to your personal email first",
+            "Upload to a public link"
+          ],
+          "correctIndex": 1,
+          "explanation": "Secure method + correct recipient prevents accidental disclosure."
+        },
+        {
+          "prompt": "If a patient requests email-only communications, staff should:",
+          "options": [
+            "Ignore the request",
+            "Document the preference and follow secure email policy",
+            "Send PHI to any email address without verification",
+            "Always refuse"
+          ],
+          "correctIndex": 1,
+          "explanation": "Document and follow process to reduce risk."
+        },
+        {
+          "prompt": "A wrong-number text containing PHI should be treated as:",
+          "options": [
+            "No issue",
+            "An incident to report promptly per office process",
+            "Only a problem if the patient complains",
+            "A billing issue"
+          ],
+          "correctIndex": 1,
+          "explanation": "Wrong-recipient disclosures should be reported for evaluation and documentation."
+        },
+        {
+          "prompt": "A safe default when using SMS is:",
+          "options": [
+            "Include full treatment plan details",
+            "Keep messages general and direct patients to call for details",
+            "Send photos for clarity",
+            "Use your personal phone without controls"
+          ],
+          "correctIndex": 1,
+          "explanation": "General reminders reduce PHI exposure and misdelivery impact."
+        },
+        {
+          "prompt": "Autocomplete in email is risky because:",
+          "options": [
+            "It deletes messages",
+            "It can select the wrong recipient without you noticing",
+            "It encrypts messages",
+            "It prevents attachments"
+          ],
+          "correctIndex": 1,
+          "explanation": "Wrong-recipient email is a frequent cause of HIPAA incidents."
+        }
+      ]
+    },
+
+    {
+      "track": "OSHA",
+      "title": "OSHA Basics for Dental Offices (Responsibilities, Reporting, and Safety Culture)",
+      "version": "1.0",
+      "estMinutes": 12,
+      "contentMarkdown": "# OSHA Basics for Dental Offices\n\n## Learning objectives\nYou will learn to:\n- Explain the purpose of OSHA in a dental practice\n- Identify common dental workplace hazards\n- Know how to report hazards and incidents\n- Understand how safety culture reduces injuries and inspections risk\n\n---\n\n## What OSHA is\nOSHA standards help prevent workplace injuries and exposures.\nIn dentistry, OSHA often shows up around:\n- Bloodborne pathogens and sharps\n- Chemical hazards (disinfectants, sterilants)\n- PPE requirements\n- Documentation and training\n\n---\n\n## Roles and responsibilities\nIn a small practice:\n- The office provides training, PPE, and safe procedures\n- Staff follow procedures, use PPE correctly, and report hazards\n\n---\n\n## Common dental hazards\n- Needlestick/sharps injuries\n- Chemical burns or inhalation\n- Slips/trips around wet areas\n- Ergonomic strain (neck/wrist/back)\n\n---\n\n## Reporting: why it matters\nReporting hazards and near-misses prevents future injuries.\nA near-miss is a free lesson—use it.\n\n---\n\n## Key takeaways\n- OSHA is practical: hazards, controls, training, documentation.\n- Report hazards early—don’t wait for someone to get hurt.\n",
+      "quiz": [
+        {
+          "prompt": "OSHA standards primarily exist to:",
+          "options": [
+            "Increase billing efficiency",
+            "Prevent workplace injuries and exposures",
+            "Replace dental board rules",
+            "Reduce patient wait time"
+          ],
+          "correctIndex": 1,
+          "explanation": "OSHA focuses on worker safety and hazard reduction."
+        },
+        {
+          "prompt": "A common dental workplace hazard is:",
+          "options": [
+            "Coal dust exposure",
+            "Sharps injuries",
+            "Construction crane accidents",
+            "Snow removal injuries"
+          ],
+          "correctIndex": 1,
+          "explanation": "Sharps are a routine dental risk."
+        },
+        {
+          "prompt": "If a staff member notices a hazard, they should:",
+          "options": [
+            "Ignore it to avoid conflict",
+            "Report it through the office safety process",
+            "Wait until the end of the year",
+            "Tell patients"
+          ],
+          "correctIndex": 1,
+          "explanation": "Reporting enables corrections before injuries occur."
+        },
+        {
+          "prompt": "A strong safety culture means:",
+          "options": [
+            "Blaming staff when incidents happen",
+            "Encouraging reporting and fixing hazards",
+            "Skipping documentation",
+            "Avoiding training"
+          ],
+          "correctIndex": 1,
+          "explanation": "Open reporting and improvements reduce harm."
+        },
+        {
+          "prompt": "Near-miss reporting helps because it:",
+          "options": [
+            "Is only required in hospitals",
+            "Identifies hazards before someone is hurt",
+            "Eliminates the need for PPE",
+            "Replaces inspections"
+          ],
+          "correctIndex": 1,
+          "explanation": "Near misses are early warning signs."
+        },
+        {
+          "prompt": "PPE is used primarily to:",
+          "options": [
+            "Look professional",
+            "Protect workers from hazards like blood and chemicals",
+            "Replace hand hygiene",
+            "Reduce cleaning time"
+          ],
+          "correctIndex": 1,
+          "explanation": "PPE is a barrier against exposure."
+        },
+        {
+          "prompt": "After any injury, best practice is to:",
+          "options": [
+            "Keep it secret",
+            "Document and follow the incident/exposure procedure",
+            "Wait to see if it gets worse",
+            "Post about it online"
+          ],
+          "correctIndex": 1,
+          "explanation": "Documentation and response procedures protect staff and the practice."
+        },
+        {
+          "prompt": "In a small dental office, OSHA training is usually managed by:",
+          "options": [
+            "Only the newest employee",
+            "A designated office safety lead/manager",
+            "Patients",
+            "No one"
+          ],
+          "correctIndex": 1,
+          "explanation": "Small practices typically designate responsibility for compliance."
+        }
+      ]
+    },
+
+    {
+      "track": "OSHA",
+      "title": "Bloodborne Pathogens (Sharps Safety + Exposure Response in Dentistry)",
+      "version": "1.0",
+      "estMinutes": 18,
+      "contentMarkdown": "# Bloodborne Pathogens in Dentistry\n\n## Learning objectives\nYou will learn to:\n- Apply standard precautions consistently\n- Handle sharps safely and dispose correctly\n- Follow steps after an exposure (needlestick/splash)\n- Understand the purpose of the Exposure Control Plan\n\n---\n\n## Why this matters\nDental work frequently involves blood and sharp instruments. Safe procedures prevent exposures.\n\n---\n\n## Standard precautions\nTreat all blood and certain body fluids as potentially infectious.\n\nCore behaviors:\n- Proper glove use and hand hygiene\n- Use eye protection/face shields where splash risk exists\n- Safe instrument handling\n\n---\n\n## Sharps safety rules\n- Dispose sharps **immediately** in approved sharps containers\n- Do not overfill sharps containers\n- Avoid recapping; if recapping is required, use a **one-handed** technique or safety device\n- Never leave sharps on trays where someone can be stuck\n\n---\n\n## If exposure occurs\n1) Wash/flush immediately (soap/water for skin; flush eyes/mucous membranes)\n2) Report immediately to the designated lead\n3) Follow the office post-exposure process\n4) Document what happened (device, patient context, circumstances)\n\n---\n\n## Exposure Control Plan\nA written plan describing:\n- How the office prevents exposure\n- PPE requirements\n- Sharps controls\n- Training\n- What to do after exposure\n\n---\n\n## Key takeaways\n- Sharps safety is a daily behavior, not a special event.\n- Report exposures immediately.\n- Follow the plan and document.\n",
+      "quiz": [
+        {
+          "prompt": "After a needlestick injury, the safest action is to:",
+          "options": [
+            "Finish the patient and report later",
+            "Wash/flush immediately and report per protocol",
+            "Ignore it if it didn’t bleed",
+            "Cover it with a bandage and go home"
+          ],
+          "correctIndex": 1,
+          "explanation": "Immediate washing and reporting supports timely evaluation and treatment."
+        },
+        {
+          "prompt": "Used needles should be disposed:",
+          "options": [
+            "In regular trash",
+            "Immediately in an approved sharps container",
+            "In a cup until end of day",
+            "After recapping with two hands"
+          ],
+          "correctIndex": 1,
+          "explanation": "Immediate sharps disposal reduces accidental sticks."
+        },
+        {
+          "prompt": "Recapping needles is:",
+          "options": [
+            "Encouraged",
+            "Generally avoided; if required, use one-handed technique or safety device",
+            "Required for all procedures",
+            "Only allowed by dentists"
+          ],
+          "correctIndex": 1,
+          "explanation": "Recapping increases risk; safer methods are used if unavoidable."
+        },
+        {
+          "prompt": "Standard precautions mean:",
+          "options": [
+            "Only treat known positive patients as risky",
+            "Treat all blood and certain body fluids as potentially infectious",
+            "PPE is optional",
+            "Hand hygiene is unnecessary with gloves"
+          ],
+          "correctIndex": 1,
+          "explanation": "Assume infectious risk to reduce exposure."
+        },
+        {
+          "prompt": "Sharps containers should be:",
+          "options": [
+            "Overfilled to reduce waste",
+            "Near point of use and not overfilled",
+            "Stored on the floor",
+            "Kept far from operatories"
+          ],
+          "correctIndex": 1,
+          "explanation": "Convenient placement and avoiding overfill reduces injury risk."
+        },
+        {
+          "prompt": "Gloves should be changed:",
+          "options": [
+            "Only at the end of the day",
+            "Between patients and when torn/contaminated",
+            "Only when you feel like it",
+            "Never if they look clean"
+          ],
+          "correctIndex": 1,
+          "explanation": "Gloves are single-use and must be changed appropriately."
+        },
+        {
+          "prompt": "An Exposure Control Plan is used to:",
+          "options": [
+            "Plan marketing",
+            "Describe prevention and response procedures for exposures",
+            "Replace PPE requirements",
+            "Avoid documentation"
+          ],
+          "correctIndex": 1,
+          "explanation": "It documents controls, training, and exposure response."
+        },
+        {
+          "prompt": "After an exposure, documentation matters because it:",
+          "options": [
+            "Is optional",
+            "Supports evaluation, follow-up, and compliance",
+            "Is only for insurance",
+            "Only matters if patient complains"
+          ],
+          "correctIndex": 1,
+          "explanation": "Documentation supports medical and compliance requirements."
+        }
+      ]
+    },
+
+    {
+      "track": "OSHA",
+      "title": "Hazard Communication (Chemical Safety + SDS) for Dental Practices",
+      "version": "1.0",
+      "estMinutes": 16,
+      "contentMarkdown": "# Hazard Communication (HazCom) in a Dental Office\n\n## Learning objectives\nYou will learn to:\n- Explain what an SDS is and how to use it\n- Handle and store chemicals safely\n- Follow labeling and secondary-container rules\n- Respond appropriately to chemical spills\n\n---\n\n## What is Hazard Communication?\nHazCom ensures staff understand chemical hazards present in the workplace.\nDental practices often use strong disinfectants, sterilants, and other chemicals.\n\n---\n\n## SDS (Safety Data Sheet)\nAn SDS describes:\n- Chemical hazards\n- Safe handling and storage\n- Required PPE\n- First aid and spill response\n\nSDS must be accessible to staff during work.\n\n---\n\n## Labels and secondary containers\nIf you pour a chemical into a new container, it must be labeled per office policy.\nUnlabeled chemicals lead to misuse and exposures.\n\n---\n\n## Safe handling tips\n- Follow dilution instructions\n- Use ventilation when indicated\n- Wear PPE recommended by SDS\n- Store chemicals away from food and incompatible materials\n\n---\n\n## Spill response\nFollow office spill procedure and consult SDS.\nDo not improvise (e.g., mixing chemicals or washing unknown substances down a sink).\n\n---\n\n## Key takeaways\n- SDS tells you hazards, PPE, and emergency steps.\n- Label chemicals correctly.\n- Store and use per instructions.\n",
+      "quiz": [
+        {
+          "prompt": "An SDS is best described as:",
+          "options": [
+            "A patient consent form",
+            "A document describing chemical hazards, safe handling, and emergencies",
+            "A payroll report",
+            "A marketing brochure"
+          ],
+          "correctIndex": 1,
+          "explanation": "SDS documents safety info for chemicals."
+        },
+        {
+          "prompt": "A HazCom requirement includes:",
+          "options": [
+            "Removing chemical labels",
+            "Ensuring chemicals are labeled and SDS are accessible",
+            "Storing chemicals in unmarked containers",
+            "Training only dentists"
+          ],
+          "correctIndex": 1,
+          "explanation": "Labeling and SDS access are core HazCom requirements."
+        },
+        {
+          "prompt": "If you transfer a disinfectant into a secondary bottle, you should:",
+          "options": [
+            "Leave it unlabeled",
+            "Label it appropriately per policy",
+            "Only label it if it smells strong",
+            "Hide it"
+          ],
+          "correctIndex": 1,
+          "explanation": "Secondary containers must be identified to prevent misuse."
+        },
+        {
+          "prompt": "Proper dilution matters because:",
+          "options": [
+            "It improves smell",
+            "Wrong dilution can reduce effectiveness or increase hazard",
+            "It’s optional",
+            "Only matters in hospitals"
+          ],
+          "correctIndex": 1,
+          "explanation": "Incorrect concentration can create safety and infection-control issues."
+        },
+        {
+          "prompt": "SDS documents should be:",
+          "options": [
+            "Only at corporate",
+            "Accessible to staff during their shift",
+            "Only with the vendor",
+            "Only for inspectors"
+          ],
+          "correctIndex": 1,
+          "explanation": "Staff need access for safe handling and emergencies."
+        },
+        {
+          "prompt": "A good chemical storage practice is:",
+          "options": [
+            "Store near food",
+            "Store per instructions and away from incompatible materials",
+            "Mix chemicals to save space",
+            "Store open containers on the floor"
+          ],
+          "correctIndex": 1,
+          "explanation": "Proper storage reduces exposure and reaction risks."
+        },
+        {
+          "prompt": "PPE for chemical use should be based on:",
+          "options": [
+            "Fashion",
+            "SDS recommendations and office policy",
+            "Cheapest option",
+            "Patient preference"
+          ],
+          "correctIndex": 1,
+          "explanation": "SDS provides guidance on required PPE."
+        },
+        {
+          "prompt": "If a chemical spill occurs, the first step is to:",
+          "options": [
+            "Ignore it",
+            "Follow spill procedure and consult SDS for emergency measures",
+            "Wash it down the sink",
+            "Ask a patient for help"
+          ],
+          "correctIndex": 1,
+          "explanation": "Spill response should follow procedure and SDS guidance."
+        }
+      ]
+    },
+
+    {
+      "track": "OSHA",
+      "title": "PPE & Infection Control (Practical Application in Dental Operatories)",
+      "version": "1.0",
+      "estMinutes": 16,
+      "contentMarkdown": "# PPE & Infection Control in Dental Operatories\n\n## Learning objectives\nYou will learn to:\n- Use PPE correctly and understand when to replace it\n- Avoid cross-contamination behaviors (phones, pens, doorknobs)\n- Apply surface disinfection contact-time rules\n- Understand safe donning/doffing basics\n\n---\n\n## Why PPE matters\nDental procedures create splash/aerosol risk and involve contaminated surfaces.\nPPE is a barrier that reduces exposure.\n\n---\n\n## Common PPE in dentistry\n- Gloves\n- Masks/respirators as required by office policy\n- Eye protection/face shields\n- Gowns/lab coats\n\n---\n\n## Key behaviors\n### Gloves\n- Change between patients\n- Change if torn or heavily contaminated\n- Never touch personal items (phone) with contaminated gloves\n\n### Masks and eye protection\n- Replace masks when wet/soiled or per policy\n- Eye protection prevents exposure during procedures and cleaning\n\n### Doffing and contamination\nRemoving PPE can contaminate hands/clothing if done incorrectly.\nHand hygiene remains essential.\n\n---\n\n## Surface disinfection: the contact-time rule\nMany disinfectants require surfaces to remain wet for a specified time to work.\nFollow the label instructions.\n\n---\n\n## Key takeaways\n- PPE is only protective when used correctly.\n- Phones are contamination magnets.\n- Disinfectants require proper contact time.\n",
+      "quiz": [
+        {
+          "prompt": "Gloves should be changed:",
+          "options": [
+            "Once per day",
+            "Between patients and when torn/contaminated",
+            "Only when the doctor says",
+            "Never if they look clean"
+          ],
+          "correctIndex": 1,
+          "explanation": "Gloves are single-use and must be replaced appropriately."
+        },
+        {
+          "prompt": "A common cross-contamination mistake is:",
+          "options": [
+            "Changing gloves between patients",
+            "Touching a phone with contaminated gloves",
+            "Using eye protection during procedures",
+            "Wearing masks when needed"
+          ],
+          "correctIndex": 1,
+          "explanation": "Phones and personal items can become contaminated."
+        },
+        {
+          "prompt": "Hand hygiene is still required because:",
+          "options": [
+            "Gloves never have holes",
+            "Hands can be contaminated during glove removal and gloves can fail",
+            "It’s only for inspectors",
+            "It replaces disinfection"
+          ],
+          "correctIndex": 1,
+          "explanation": "Hand hygiene is essential even with glove use."
+        },
+        {
+          "prompt": "Disinfectants should be used according to:",
+          "options": [
+            "Label contact time instructions",
+            "Whatever feels fast",
+            "Only water if surfaces look clean",
+            "Patient preference"
+          ],
+          "correctIndex": 0,
+          "explanation": "Contact time is required for effectiveness."
+        },
+        {
+          "prompt": "Masks should be replaced:",
+          "options": [
+            "Only weekly",
+            "When wet/soiled or per office policy",
+            "Never during the day",
+            "Only after lunch"
+          ],
+          "correctIndex": 1,
+          "explanation": "Wet/soiled masks lose effectiveness."
+        },
+        {
+          "prompt": "Eye protection is important because it:",
+          "options": [
+            "Replaces masks",
+            "Protects against splashes and aerosols",
+            "Improves vision",
+            "Is optional in operatories"
+          ],
+          "correctIndex": 1,
+          "explanation": "Dental work creates splash/aerosol exposure risk."
+        },
+        {
+          "prompt": "Proper PPE removal matters because:",
+          "options": [
+            "It looks professional",
+            "Incorrect removal can contaminate hands/clothing",
+            "It replaces sterilization",
+            "It prevents all infections"
+          ],
+          "correctIndex": 1,
+          "explanation": "Doffing is a high-risk moment for contamination."
+        },
+        {
+          "prompt": "If a gown is visibly contaminated, you should:",
+          "options": [
+            "Wear it all day",
+            "Replace it according to policy",
+            "Shake it off in the hallway",
+            "Ask a patient to clean it"
+          ],
+          "correctIndex": 1,
+          "explanation": "Contaminated PPE should be replaced to prevent spread."
+        }
+      ]
+    },
+
+    {
+      "track": "OSHA",
+      "title": "Ergonomics & Injury Prevention (Dental Work-Related Strain)",
+      "version": "1.0",
+      "estMinutes": 14,
+      "contentMarkdown": "# Ergonomics & Injury Prevention in Dentistry\n\n## Learning objectives\nYou will learn to:\n- Recognize common strain risks in dental work\n- Apply posture and positioning improvements\n- Use micro-breaks and task rotation to reduce repetitive strain\n- Report early symptoms to prevent chronic injury\n\n---\n\n## Why this matters\nDental work involves static posture, fine motor repetition, and awkward neck/wrist positions.\nErgonomic injuries build slowly and can end careers.\n\n---\n\n## Common risks\n- Forward head posture and neck strain\n- Rounded shoulders and upper back tension\n- Wrist/hand strain from repetitive instruments\n- Lower back strain from leaning\n\n---\n\n## Better ergonomics (practical actions)\n- Adjust patient chair height and head position\n- Keep elbows close to body where possible\n- Maintain neutral wrist position\n- Use magnification/lighting to reduce leaning\n- Take short micro-breaks (20–30 seconds)\n\n---\n\n## Reporting early\nReport discomfort early so workflow can be adjusted.\nIgnoring pain usually makes it worse.\n\n---\n\n## Key takeaways\n- Ergonomics is a habit.\n- Small changes prevent big injuries.\n- Early reporting reduces long-term harm.\n",
+      "quiz": [
+        {
+          "prompt": "A key ergonomic goal is to:",
+          "options": [
+            "Work faster at any cost",
+            "Maintain neutral posture and reduce awkward positions",
+            "Avoid moving during the day",
+            "Eliminate PPE"
+          ],
+          "correctIndex": 1,
+          "explanation": "Neutral posture reduces strain and injury risk."
+        },
+        {
+          "prompt": "Micro-breaks are useful because they:",
+          "options": [
+            "Waste time",
+            "Reduce fatigue and repetitive strain by allowing recovery",
+            "Replace exercise",
+            "Eliminate need for proper posture"
+          ],
+          "correctIndex": 1,
+          "explanation": "Short breaks reduce cumulative strain."
+        },
+        {
+          "prompt": "If you feel early symptoms of strain, you should:",
+          "options": [
+            "Ignore it",
+            "Report early and adjust ergonomics",
+            "Only tell patients",
+            "Wait until it becomes severe"
+          ],
+          "correctIndex": 1,
+          "explanation": "Early intervention prevents chronic injury."
+        },
+        {
+          "prompt": "Patient positioning helps ergonomics by:",
+          "options": [
+            "Reducing operator bending and awkward angles",
+            "Making the room louder",
+            "Eliminating instrument needs",
+            "Reducing need for gloves"
+          ],
+          "correctIndex": 0,
+          "explanation": "Proper positioning reduces clinician strain."
+        },
+        {
+          "prompt": "A common ergonomic risk in dentistry is:",
+          "options": [
+            "Coal exposure",
+            "Sustained forward head posture during procedures",
+            "Working outdoors in snow",
+            "Operating heavy machinery"
+          ],
+          "correctIndex": 1,
+          "explanation": "Forward head posture is a frequent contributor to neck/back pain."
+        },
+        {
+          "prompt": "Task rotation helps by:",
+          "options": [
+            "Increasing repetitive motion",
+            "Distributing physical stress across different muscles",
+            "Removing need for training",
+            "Increasing chemical exposure"
+          ],
+          "correctIndex": 1,
+          "explanation": "Rotation reduces repetitive load on the same tissues."
+        },
+        {
+          "prompt": "Neutral wrist posture matters because it:",
+          "options": [
+            "Looks better",
+            "Reduces tendon and nerve irritation risk",
+            "Prevents all exposures",
+            "Replaces sterilization"
+          ],
+          "correctIndex": 1,
+          "explanation": "Neutral alignment reduces repetitive stress injuries."
+        },
+        {
+          "prompt": "The best time to address discomfort is:",
+          "options": [
+            "At the end of the year",
+            "As soon as symptoms start",
+            "Only after surgery is needed",
+            "Never"
+          ],
+          "correctIndex": 1,
+          "explanation": "Early action prevents chronic injury."
+        }
+      ]
+    }
+  ]
+}
