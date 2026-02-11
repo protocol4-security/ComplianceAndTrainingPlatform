@@ -15,10 +15,11 @@ import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Separator } from "@/components/ui/separator";
-import { Users, UserPlus, Loader2, UserX, UserCheck, Pencil, KeyRound } from "lucide-react";
+import { Users, UserPlus, Loader2, UserX, UserCheck, Pencil, KeyRound, ChevronRight } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest } from "@/lib/queryClient";
 import { resetPasswordSchema } from "@shared/schema";
+import { Link } from "wouter";
 import type { User } from "@shared/schema";
 
 type InviteForm = z.infer<typeof inviteStaffSchema>;
@@ -280,17 +281,20 @@ export default function StaffPage() {
               {filteredStaff?.map((member) => (
                 <TableRow key={member.id} data-testid={`row-staff-${member.id}`}>
                   <TableCell>
-                    <div className="flex items-center gap-3">
-                      <Avatar className="h-8 w-8">
-                        <AvatarFallback className="text-xs bg-primary/10 text-primary">
-                          {member.name.split(" ").map((n) => n[0]).join("").toUpperCase().slice(0, 2)}
-                        </AvatarFallback>
-                      </Avatar>
-                      <div>
-                        <p className="font-medium">{member.name}</p>
-                        <p className="text-xs text-muted-foreground">{member.email}</p>
+                    <Link href={`/app/staff/${member.id}`} data-testid={`link-staff-detail-${member.id}`}>
+                      <div className="flex items-center gap-3 cursor-pointer group">
+                        <Avatar className="h-8 w-8">
+                          <AvatarFallback className="text-xs bg-primary/10 text-primary">
+                            {member.name.split(" ").map((n) => n[0]).join("").toUpperCase().slice(0, 2)}
+                          </AvatarFallback>
+                        </Avatar>
+                        <div className="flex-1 min-w-0">
+                          <p className="font-medium group-hover:underline">{member.name}</p>
+                          <p className="text-xs text-muted-foreground">{member.email}</p>
+                        </div>
+                        <ChevronRight className="h-4 w-4 text-muted-foreground opacity-0 group-hover:opacity-100 transition-opacity" />
                       </div>
-                    </div>
+                    </Link>
                   </TableCell>
                   <TableCell>
                     <Badge variant="secondary">{member.role?.replace("_", " ")}</Badge>

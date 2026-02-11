@@ -50,6 +50,7 @@ export interface IStorage {
 
   createCertificate(c: InsertCertificate): Promise<Certificate>;
   getCertificatesByOrg(orgId: string): Promise<Certificate[]>;
+  getCertificatesByUser(userId: string): Promise<Certificate[]>;
   getCertificateByAssignment(assignmentId: string): Promise<Certificate | undefined>;
 
   createAuditEvent(e: InsertAuditEvent): Promise<AuditEvent>;
@@ -205,6 +206,10 @@ export class DatabaseStorage implements IStorage {
 
   async getCertificatesByOrg(orgId: string): Promise<Certificate[]> {
     return db.select().from(certificates).where(eq(certificates.orgId, orgId)).orderBy(desc(certificates.issuedAt));
+  }
+
+  async getCertificatesByUser(userId: string): Promise<Certificate[]> {
+    return db.select().from(certificates).where(eq(certificates.userId, userId)).orderBy(desc(certificates.issuedAt));
   }
 
   async getCertificateByAssignment(assignmentId: string): Promise<Certificate | undefined> {

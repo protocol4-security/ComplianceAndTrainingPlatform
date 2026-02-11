@@ -25,6 +25,7 @@ import BillingPage from "@/pages/billing";
 import SettingsPage from "@/pages/settings";
 import BuilderPage from "@/pages/builder";
 import BuilderEditPage from "@/pages/builder-edit";
+import StaffDetailPage from "@/pages/staff-detail";
 import NotFound from "@/pages/not-found";
 
 function ProtectedRoute({ component: Component }: { component: React.ComponentType<any> }) {
@@ -76,6 +77,7 @@ function Router() {
       <Route path="/app">{() => <ProtectedRoute component={DashboardPage} />}</Route>
       <Route path="/app/org">{() => <ProtectedRoute component={OrgProfilePage} />}</Route>
       <Route path="/app/staff">{() => <ProtectedRoute component={StaffPage} />}</Route>
+      <Route path="/app/staff/:staffId">{() => <ProtectedRoute component={StaffDetailPage} />}</Route>
       <Route path="/app/training">{() => <ProtectedRoute component={TrainingPage} />}</Route>
       <Route path="/app/training/:moduleId">{() => <ProtectedRoute component={ModuleDetailPage} />}</Route>
       <Route path="/app/records">{() => <ProtectedRoute component={RecordsPage} />}</Route>

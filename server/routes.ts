@@ -213,6 +213,31 @@ export async function registerRoutes(
     res.json(staff.map(({ passwordHash, ...s }) => s));
   });
 
+  app.get("/api/staff/:id/detail", requireRole("OWNER", "OFFICE_ADMIN", "COMPLIANCE_OFFICER"), async (req, res) => {
+    const user = await storage.getUser(req.params.id);
+    if (!user || user.orgId !== req.session.orgId) {
+      return res.status(404).json({ message: "Staff member not found" });
+    }
+    const { passwordHash, ...safeUser } = user;
+    const certs = await storage.getCertificatesByUser(req.params.id);
+    const modules = await storage.getAllModules();
+    const moduleMap = Object.fromEntries(modules.map(m => [m.id, m]));
+    const assignments = await storage.getAssignmentsByUser(req.params.id);
+
+    const enrichedCerts = certs.map(c => ({
+      ...c,
+      moduleName: moduleMap[c.moduleTemplateId]?.title || "Unknown Module",
+      moduleTrack: moduleMap[c.moduleTemplateId]?.track || "HIPAA",
+    }));
+
+    res.json({
+      user: safeUser,
+      certificates: enrichedCerts,
+      assignmentCount: assignments.length,
+      completedCount: assignments.filter(a => a.status === "COMPLETED").length,
+    });
+  });
+
   app.post("/api/staff", requireRole("OWNER", "OFFICE_ADMIN"), async (req, res) => {
     try {
       const data = inviteStaffSchema.parse(req.body);

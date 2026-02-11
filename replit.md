@@ -36,6 +36,7 @@ Protocol4 Compliance is a multi-tenant SaaS web app for dental offices providing
 - `/app` - Dashboard (compliance status, risk score)
 - `/app/org` - Organization profile
 - `/app/staff` - Staff management
+- `/app/staff/:staffId` - Staff detail (info + certificates by year)
 - `/app/training` - Training catalog (HIPAA + OSHA modules)
 - `/app/training/:moduleId` - Module content + quiz
 - `/app/builder` - Custom Module Builder (list/create custom modules)
