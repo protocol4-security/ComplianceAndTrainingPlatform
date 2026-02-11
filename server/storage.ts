@@ -5,6 +5,7 @@ import {
   assignments, quizAttempts, certificates, auditEvents, exportJobs, trackLabels,
   complianceTaskTemplates, complianceTaskInstances, complianceChecklistItemTemplates,
   complianceChecklistItems, complianceTaskEvidence, customJobFunctions, deletionRequests,
+  inviteTokens, passwordResetTokens, pendingLogins, emailJobs,
   type Organization, type InsertOrganization,
   type User, type InsertUser,
   type ModuleTemplate, type InsertModuleTemplate,
@@ -22,6 +23,10 @@ import {
   type ComplianceTaskEvidence, type InsertComplianceTaskEvidence,
   type CustomJobFunction, type InsertCustomJobFunction,
   type DeletionRequest, type InsertDeletionRequest,
+  type InviteToken, type InsertInviteToken,
+  type PasswordResetToken, type InsertPasswordResetToken,
+  type PendingLogin, type InsertPendingLogin,
+  type EmailJob, type InsertEmailJob,
 } from "@shared/schema";
 
 export interface IStorage {
@@ -113,6 +118,24 @@ export interface IStorage {
   createDeletionRequest(data: InsertDeletionRequest): Promise<DeletionRequest>;
   getDeletionRequestsByOrg(orgId: string): Promise<DeletionRequest[]>;
   updateDeletionRequest(id: string, data: Partial<InsertDeletionRequest>): Promise<DeletionRequest>;
+
+  createInviteToken(data: InsertInviteToken): Promise<InviteToken>;
+  getInviteTokenByHash(tokenHash: string): Promise<InviteToken | undefined>;
+  markInviteTokenUsed(id: string): Promise<void>;
+  getActiveInviteByUserId(userId: string): Promise<InviteToken | undefined>;
+
+  createPasswordResetToken(data: InsertPasswordResetToken): Promise<PasswordResetToken>;
+  getPasswordResetTokenByHash(tokenHash: string): Promise<PasswordResetToken | undefined>;
+  markPasswordResetTokenUsed(id: string): Promise<void>;
+
+  createPendingLogin(data: InsertPendingLogin): Promise<PendingLogin>;
+  getPendingLogin(id: string): Promise<PendingLogin | undefined>;
+  updatePendingLogin(id: string, data: Partial<InsertPendingLogin>): Promise<PendingLogin>;
+  deletePendingLogin(id: string): Promise<void>;
+
+  createEmailJob(data: InsertEmailJob): Promise<EmailJob>;
+  getEmailJobsByOrg(orgId: string): Promise<EmailJob[]>;
+  updateEmailJob(id: string, data: Partial<InsertEmailJob>): Promise<EmailJob>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -485,6 +508,78 @@ export class DatabaseStorage implements IStorage {
 
   async updateDeletionRequest(id: string, data: Partial<InsertDeletionRequest>): Promise<DeletionRequest> {
     const [result] = await db.update(deletionRequests).set(data).where(eq(deletionRequests.id, id)).returning();
+    return result;
+  }
+
+  async createInviteToken(data: InsertInviteToken): Promise<InviteToken> {
+    const [result] = await db.insert(inviteTokens).values(data).returning();
+    return result;
+  }
+
+  async getInviteTokenByHash(tokenHash: string): Promise<InviteToken | undefined> {
+    const [result] = await db.select().from(inviteTokens).where(eq(inviteTokens.tokenHash, tokenHash));
+    return result;
+  }
+
+  async markInviteTokenUsed(id: string): Promise<void> {
+    await db.update(inviteTokens).set({ usedAt: new Date() }).where(eq(inviteTokens.id, id));
+  }
+
+  async getActiveInviteByUserId(userId: string): Promise<InviteToken | undefined> {
+    const [result] = await db.select().from(inviteTokens).where(
+      and(
+        eq(inviteTokens.userId, userId),
+        isNull(inviteTokens.usedAt),
+        gte(inviteTokens.expiresAt, new Date())
+      )
+    );
+    return result;
+  }
+
+  async createPasswordResetToken(data: InsertPasswordResetToken): Promise<PasswordResetToken> {
+    const [result] = await db.insert(passwordResetTokens).values(data).returning();
+    return result;
+  }
+
+  async getPasswordResetTokenByHash(tokenHash: string): Promise<PasswordResetToken | undefined> {
+    const [result] = await db.select().from(passwordResetTokens).where(eq(passwordResetTokens.tokenHash, tokenHash));
+    return result;
+  }
+
+  async markPasswordResetTokenUsed(id: string): Promise<void> {
+    await db.update(passwordResetTokens).set({ usedAt: new Date() }).where(eq(passwordResetTokens.id, id));
+  }
+
+  async createPendingLogin(data: InsertPendingLogin): Promise<PendingLogin> {
+    const [result] = await db.insert(pendingLogins).values(data).returning();
+    return result;
+  }
+
+  async getPendingLogin(id: string): Promise<PendingLogin | undefined> {
+    const [result] = await db.select().from(pendingLogins).where(eq(pendingLogins.id, id));
+    return result;
+  }
+
+  async updatePendingLogin(id: string, data: Partial<InsertPendingLogin>): Promise<PendingLogin> {
+    const [result] = await db.update(pendingLogins).set(data).where(eq(pendingLogins.id, id)).returning();
+    return result;
+  }
+
+  async deletePendingLogin(id: string): Promise<void> {
+    await db.delete(pendingLogins).where(eq(pendingLogins.id, id));
+  }
+
+  async createEmailJob(data: InsertEmailJob): Promise<EmailJob> {
+    const [result] = await db.insert(emailJobs).values(data).returning();
+    return result;
+  }
+
+  async getEmailJobsByOrg(orgId: string): Promise<EmailJob[]> {
+    return db.select().from(emailJobs).where(eq(emailJobs.orgId, orgId)).orderBy(desc(emailJobs.createdAt));
+  }
+
+  async updateEmailJob(id: string, data: Partial<InsertEmailJob>): Promise<EmailJob> {
+    const [result] = await db.update(emailJobs).set(data).where(eq(emailJobs.id, id)).returning();
     return result;
   }
 }
