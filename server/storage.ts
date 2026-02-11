@@ -4,7 +4,7 @@ import {
   organizations, users, moduleTemplates, quizQuestions,
   assignments, quizAttempts, certificates, auditEvents, exportJobs, trackLabels,
   complianceTaskTemplates, complianceTaskInstances, complianceChecklistItemTemplates,
-  complianceChecklistItems, complianceTaskEvidence,
+  complianceChecklistItems, complianceTaskEvidence, customJobFunctions,
   type Organization, type InsertOrganization,
   type User, type InsertUser,
   type ModuleTemplate, type InsertModuleTemplate,
@@ -20,6 +20,7 @@ import {
   type ComplianceChecklistItemTemplate, type InsertComplianceChecklistItemTemplate,
   type ComplianceChecklistItem, type InsertComplianceChecklistItem,
   type ComplianceTaskEvidence, type InsertComplianceTaskEvidence,
+  type CustomJobFunction, type InsertCustomJobFunction,
 } from "@shared/schema";
 
 export interface IStorage {
@@ -99,6 +100,11 @@ export interface IStorage {
   createEvidence(e: InsertComplianceTaskEvidence): Promise<ComplianceTaskEvidence>;
   getEvidence(id: string): Promise<ComplianceTaskEvidence | undefined>;
   deleteEvidence(id: string): Promise<void>;
+
+  getCustomJobFunctionsByOrg(orgId: string): Promise<CustomJobFunction[]>;
+  createCustomJobFunction(data: InsertCustomJobFunction): Promise<CustomJobFunction>;
+  deleteCustomJobFunction(id: string): Promise<void>;
+  getCustomJobFunctionByName(orgId: string, name: string): Promise<CustomJobFunction | undefined>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -431,6 +437,25 @@ export class DatabaseStorage implements IStorage {
 
   async deleteEvidence(id: string): Promise<void> {
     await db.delete(complianceTaskEvidence).where(eq(complianceTaskEvidence.id, id));
+  }
+
+  async getCustomJobFunctionsByOrg(orgId: string): Promise<CustomJobFunction[]> {
+    return db.select().from(customJobFunctions).where(eq(customJobFunctions.orgId, orgId)).orderBy(customJobFunctions.name);
+  }
+
+  async createCustomJobFunction(data: InsertCustomJobFunction): Promise<CustomJobFunction> {
+    const [result] = await db.insert(customJobFunctions).values(data).returning();
+    return result;
+  }
+
+  async deleteCustomJobFunction(id: string): Promise<void> {
+    await db.delete(customJobFunctions).where(eq(customJobFunctions.id, id));
+  }
+
+  async getCustomJobFunctionByName(orgId: string, name: string): Promise<CustomJobFunction | undefined> {
+    const [result] = await db.select().from(customJobFunctions)
+      .where(and(eq(customJobFunctions.orgId, orgId), eq(customJobFunctions.name, name)));
+    return result;
   }
 }
 

@@ -5,6 +5,15 @@ import { z } from "zod";
 
 export const roleEnum = pgEnum("role", ["OWNER", "OFFICE_ADMIN", "COMPLIANCE_OFFICER", "STAFF"]);
 export const jobFunctionEnum = pgEnum("job_function", ["Dentist", "Hygienist", "Assistant", "Front Desk", "Office Manager"]);
+
+export const BUILT_IN_JOB_FUNCTIONS = ["Dentist", "Hygienist", "Assistant", "Front Desk", "Office Manager"] as const;
+
+export const customJobFunctions = pgTable("custom_job_functions", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  orgId: varchar("org_id").notNull().references(() => organizations.id),
+  name: text("name").notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
 export const trackEnum = pgEnum("track", ["HIPAA", "OSHA"]);
 export const assignmentStatusEnum = pgEnum("assignment_status", ["NOT_STARTED", "IN_PROGRESS", "COMPLETED", "OVERDUE"]);
 
@@ -23,7 +32,7 @@ export const users = pgTable("users", {
   email: text("email").notNull().unique(),
   name: text("name").notNull(),
   role: roleEnum("role").notNull().default("STAFF"),
-  jobFunction: jobFunctionEnum("job_function"),
+  jobFunction: text("job_function"),
   hireDate: timestamp("hire_date"),
   terminationDate: timestamp("termination_date"),
   isActive: boolean("is_active").default(true).notNull(),
@@ -181,6 +190,8 @@ export const complianceTaskEvidence = pgTable("compliance_task_evidence", {
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 
+export const insertCustomJobFunctionSchema = createInsertSchema(customJobFunctions).omit({ id: true, createdAt: true });
+
 export const insertOrganizationSchema = createInsertSchema(organizations).omit({ id: true, createdAt: true });
 export const insertUserSchema = createInsertSchema(users).omit({ id: true, createdAt: true });
 export const insertModuleTemplateSchema = createInsertSchema(moduleTemplates).omit({ id: true, createdAt: true });
@@ -227,6 +238,8 @@ export type ComplianceChecklistItem = typeof complianceChecklistItems.$inferSele
 export type InsertComplianceChecklistItem = z.infer<typeof insertComplianceChecklistItemSchema>;
 export type ComplianceTaskEvidence = typeof complianceTaskEvidence.$inferSelect;
 export type InsertComplianceTaskEvidence = z.infer<typeof insertComplianceTaskEvidenceSchema>;
+export type CustomJobFunction = typeof customJobFunctions.$inferSelect;
+export type InsertCustomJobFunction = z.infer<typeof insertCustomJobFunctionSchema>;
 
 export const loginSchema = z.object({
   email: z.string().email("Valid email required"),
@@ -244,7 +257,7 @@ export const inviteStaffSchema = z.object({
   name: z.string().min(2, "Name required"),
   email: z.string().email("Valid email required"),
   role: z.enum(["OFFICE_ADMIN", "COMPLIANCE_OFFICER", "STAFF"]),
-  jobFunction: z.enum(["Dentist", "Hygienist", "Assistant", "Front Desk", "Office Manager"]),
+  jobFunction: z.string().min(1, "Job function required"),
   password: z.string().min(6, "Password must be at least 6 characters"),
 });
 
@@ -261,15 +274,26 @@ export const assignTrackSchema = z.object({
 });
 
 export const assignByRoleSchema = z.object({
-  jobFunction: z.enum(["Dentist", "Hygienist", "Assistant", "Front Desk", "Office Manager"]),
+  jobFunction: z.string().min(1, "Select a job function"),
   moduleTemplateId: z.string().min(1, "Select a module"),
   dueDate: z.string().optional(),
 });
 
 export const assignTrackByRoleSchema = z.object({
-  jobFunction: z.enum(["Dentist", "Hygienist", "Assistant", "Front Desk", "Office Manager"]),
+  jobFunction: z.string().min(1, "Select a job function"),
   track: z.string().min(1, "Select a track"),
   dueDate: z.string().optional(),
+});
+
+export const bulkUploadStaffSchema = z.object({
+  name: z.string().min(1, "Name required"),
+  email: z.string().email("Valid email required"),
+  jobFunction: z.string().optional(),
+  password: z.string().min(6).optional(),
+});
+
+export const createJobFunctionSchema = z.object({
+  name: z.string().min(1, "Job function name required").max(100, "Job function name too long"),
 });
 
 export const changePasswordSchema = z.object({

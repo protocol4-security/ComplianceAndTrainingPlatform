@@ -121,3 +121,20 @@ Protocol4 Compliance is a multi-tenant SaaS web app for dental offices providing
   - Evidence file upload/download with path traversal protection
   - API routes: GET/POST /api/tasks, GET/PATCH /api/tasks/:id, evidence and checklist management
   - Audit events: TASK_STATUS_CHANGED, EVIDENCE_UPLOADED, EVIDENCE_DELETED
+- Added Custom Job Functions:
+  - Organizations can create/delete custom job titles beyond the 5 built-in ones (Dentist, Hygienist, Assistant, Front Desk, Office Manager)
+  - custom_job_functions table stores per-org custom job titles
+  - users.jobFunction changed from enum to text to support arbitrary values
+  - Manage Job Functions dialog on Staff page (similar pattern to Manage Tracks)
+  - All job function dropdowns (staff, training, staff-detail) load dynamically from GET /api/job-functions
+  - API: GET/POST /api/job-functions, DELETE /api/job-functions/:id
+  - Audit events: JOB_FUNCTION_CREATED, JOB_FUNCTION_DELETED
+- Added CSV Bulk Staff Upload:
+  - Upload CSV button on Staff page opens dialog with paste textarea or file picker
+  - CSV preview table shows parsed rows before import
+  - All uploaded users default to STAFF role, password defaults to "Welcome123"
+  - Unknown job functions are auto-created as custom job functions
+  - Assign-at-hire modules automatically assigned to new users
+  - Max 200 users per upload, skips existing emails
+  - API: POST /api/staff/bulk-upload
+  - Audit event: STAFF_BULK_UPLOADED

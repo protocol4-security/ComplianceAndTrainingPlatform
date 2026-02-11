@@ -122,6 +122,8 @@ export default function TrainingPage() {
   const { data: staff } = useQuery<User[]>({ queryKey: ["/api/staff"], enabled: isAdmin });
   const { data: myTraining } = useQuery<MyTraining[]>({ queryKey: ["/api/my-training"], enabled: !isAdmin });
   const { data: trackLabels } = useQuery<TrackLabel[]>({ queryKey: ["/api/builder/tracks"], enabled: isAdmin });
+  const { data: jobFunctionsData } = useQuery<{ id: string; name: string; isBuiltIn: boolean }[]>({ queryKey: ["/api/job-functions"], enabled: isAdmin });
+  const allJobFunctions = jobFunctionsData?.map(j => j.name) || ["Dentist", "Hygienist", "Assistant", "Front Desk", "Office Manager"];
 
   const form = useForm<AssignForm>({
     resolver: zodResolver(assignTrainingSchema),
@@ -450,7 +452,7 @@ export default function TrainingPage() {
                             <Select onValueChange={field.onChange} value={field.value}>
                               <FormControl><SelectTrigger data-testid="select-role-job"><SelectValue placeholder="Select role" /></SelectTrigger></FormControl>
                               <SelectContent>
-                                {["Dentist", "Hygienist", "Assistant", "Front Desk", "Office Manager"].map((job) => (
+                                {allJobFunctions.map((job) => (
                                   <SelectItem key={job} value={job}>
                                     {job} ({jobRoleCounts[job] || 0} active)
                                   </SelectItem>
@@ -499,7 +501,7 @@ export default function TrainingPage() {
                             <Select onValueChange={field.onChange} value={field.value}>
                               <FormControl><SelectTrigger data-testid="select-role-track-job"><SelectValue placeholder="Select role" /></SelectTrigger></FormControl>
                               <SelectContent>
-                                {["Dentist", "Hygienist", "Assistant", "Front Desk", "Office Manager"].map((job) => (
+                                {allJobFunctions.map((job) => (
                                   <SelectItem key={job} value={job}>
                                     {job} ({jobRoleCounts[job] || 0} active)
                                   </SelectItem>

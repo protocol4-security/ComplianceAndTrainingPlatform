@@ -7,7 +7,7 @@ import path from "path";
 import fs from "fs";
 import { storage } from "./storage";
 import { seedDatabase, ensureYearlyTaskInstances } from "./seed";
-import { loginSchema, signupSchema, inviteStaffSchema, assignTrainingSchema, assignTrackSchema, assignByRoleSchema, assignTrackByRoleSchema, changePasswordSchema, resetPasswordSchema, createCustomModuleSchema, updateCustomModuleSchema, createQuizQuestionSchema, updateQuizQuestionSchema, createTrackLabelSchema } from "@shared/schema";
+import { loginSchema, signupSchema, inviteStaffSchema, assignTrainingSchema, assignTrackSchema, assignByRoleSchema, assignTrackByRoleSchema, changePasswordSchema, resetPasswordSchema, createCustomModuleSchema, updateCustomModuleSchema, createQuizQuestionSchema, updateQuizQuestionSchema, createTrackLabelSchema, createJobFunctionSchema, bulkUploadStaffSchema, BUILT_IN_JOB_FUNCTIONS } from "@shared/schema";
 import { z } from "zod";
 import connectPgSimple from "connect-pg-simple";
 import { pool } from "./db";
@@ -413,6 +413,142 @@ export async function registerRoutes(
 
       const { passwordHash, ...safeUser } = updated;
       res.json(safeUser);
+    } catch (err: any) {
+      res.status(400).json({ message: err.message });
+    }
+  });
+
+  // Custom job functions routes
+  app.get("/api/job-functions", requireAuth, async (req, res) => {
+    const custom = await storage.getCustomJobFunctionsByOrg(req.session.orgId!);
+    const builtIn = BUILT_IN_JOB_FUNCTIONS.map(name => ({ id: name, name, isBuiltIn: true }));
+    const customMapped = custom.map(c => ({ id: c.id, name: c.name, isBuiltIn: false }));
+    res.json([...builtIn, ...customMapped]);
+  });
+
+  app.post("/api/job-functions", requireRole("OWNER", "OFFICE_ADMIN"), async (req, res) => {
+    try {
+      const data = createJobFunctionSchema.parse(req.body);
+      const existing = await storage.getCustomJobFunctionByName(req.session.orgId!, data.name);
+      if (existing || BUILT_IN_JOB_FUNCTIONS.includes(data.name as any)) {
+        return res.status(400).json({ message: "Job function already exists" });
+      }
+      const created = await storage.createCustomJobFunction({
+        orgId: req.session.orgId!,
+        name: data.name,
+      });
+      await storage.createAuditEvent({
+        orgId: req.session.orgId!,
+        actorUserId: req.session.userId!,
+        type: "JOB_FUNCTION_CREATED",
+        metadata: { name: data.name },
+      });
+      res.json(created);
+    } catch (err: any) {
+      res.status(400).json({ message: err.message });
+    }
+  });
+
+  app.delete("/api/job-functions/:id", requireRole("OWNER", "OFFICE_ADMIN"), async (req, res) => {
+    try {
+      await storage.deleteCustomJobFunction(req.params.id);
+      await storage.createAuditEvent({
+        orgId: req.session.orgId!,
+        actorUserId: req.session.userId!,
+        type: "JOB_FUNCTION_DELETED",
+        metadata: { jobFunctionId: req.params.id },
+      });
+      res.json({ success: true });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  // Bulk upload staff via CSV
+  app.post("/api/staff/bulk-upload", requireRole("OWNER", "OFFICE_ADMIN"), async (req, res) => {
+    try {
+      const rows = z.array(bulkUploadStaffSchema).parse(req.body);
+      if (rows.length === 0) {
+        return res.status(400).json({ message: "No data provided" });
+      }
+      if (rows.length > 200) {
+        return res.status(400).json({ message: "Maximum 200 users per upload" });
+      }
+
+      const results: { created: string[]; skipped: string[]; errors: string[] } = {
+        created: [],
+        skipped: [],
+        errors: [],
+      };
+
+      const allJobFunctions = [
+        ...BUILT_IN_JOB_FUNCTIONS,
+        ...(await storage.getCustomJobFunctionsByOrg(req.session.orgId!)).map(j => j.name),
+      ];
+
+      const assignAtHireModules = await storage.getAssignAtHireModules(req.session.orgId!);
+      const dueDate = new Date();
+      dueDate.setMonth(dueDate.getMonth() + 1);
+
+      for (const row of rows) {
+        try {
+          const existing = await storage.getUserByEmail(row.email);
+          if (existing) {
+            results.skipped.push(`${row.email} (already exists)`);
+            continue;
+          }
+
+          const jobFunction = row.jobFunction?.trim() || "Assistant";
+
+          if (!allJobFunctions.includes(jobFunction)) {
+            const existingCustom = await storage.getCustomJobFunctionByName(req.session.orgId!, jobFunction);
+            if (!existingCustom) {
+              await storage.createCustomJobFunction({
+                orgId: req.session.orgId!,
+                name: jobFunction,
+              });
+              allJobFunctions.push(jobFunction);
+            }
+          }
+
+          const password = row.password || "Welcome123";
+          const passwordHash = await bcrypt.hash(password, 10);
+
+          const user = await storage.createUser({
+            orgId: req.session.orgId!,
+            email: row.email,
+            name: row.name,
+            role: "STAFF",
+            jobFunction,
+            passwordHash,
+            isActive: true,
+            hireDate: new Date(),
+          });
+
+          for (const mod of assignAtHireModules) {
+            await storage.createAssignment({
+              orgId: req.session.orgId!,
+              userId: user.id,
+              moduleTemplateId: mod.id,
+              dueDate,
+              status: "NOT_STARTED",
+            });
+          }
+
+          results.created.push(row.email);
+        } catch (err: any) {
+          results.errors.push(`${row.email}: ${err.message}`);
+        }
+      }
+
+      await storage.createAuditEvent({
+        orgId: req.session.orgId!,
+        actorUserId: req.session.userId!,
+        type: "STAFF_BULK_UPLOADED",
+        metadata: { created: results.created.length, skipped: results.skipped.length, errors: results.errors.length },
+      });
+
+      res.json(results);
     } catch (err: any) {
       res.status(400).json({ message: err.message });
     }

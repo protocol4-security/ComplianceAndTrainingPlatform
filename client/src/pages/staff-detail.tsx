@@ -24,6 +24,12 @@ import { useToast } from "@/hooks/use-toast";
 import { apiRequest } from "@/lib/queryClient";
 import type { User, Certificate } from "@shared/schema";
 
+interface JobFunctionItem {
+  id: string;
+  name: string;
+  isBuiltIn: boolean;
+}
+
 interface EnrichedCertificate extends Certificate {
   moduleName: string;
   moduleTrack: string;
@@ -65,6 +71,9 @@ export default function StaffDetailPage() {
       return res.json();
     },
   });
+
+  const { data: jobFunctions } = useQuery<JobFunctionItem[]>({ queryKey: ["/api/job-functions"] });
+  const jobFnNames = jobFunctions?.map(j => j.name) || ["Dentist", "Hygienist", "Assistant", "Front Desk", "Office Manager"];
 
   const editForm = useForm<EditUserForm>({
     resolver: zodResolver(editUserSchema),
@@ -417,11 +426,9 @@ export default function StaffDetailPage() {
                     <Select onValueChange={field.onChange} value={field.value}>
                       <FormControl><SelectTrigger data-testid="select-edit-job"><SelectValue /></SelectTrigger></FormControl>
                       <SelectContent>
-                        <SelectItem value="Dentist">Dentist</SelectItem>
-                        <SelectItem value="Hygienist">Hygienist</SelectItem>
-                        <SelectItem value="Assistant">Assistant</SelectItem>
-                        <SelectItem value="Front Desk">Front Desk</SelectItem>
-                        <SelectItem value="Office Manager">Office Manager</SelectItem>
+                        {jobFnNames.map(j => (
+                          <SelectItem key={j} value={j}>{j}</SelectItem>
+                        ))}
                       </SelectContent>
                     </Select>
                     <FormMessage />
