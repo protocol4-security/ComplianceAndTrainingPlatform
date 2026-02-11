@@ -862,6 +862,7 @@ export async function seedDatabase() {
   if (existing) {
     console.log("Seed data already exists, skipping demo org...");
     await seedLibraryModules();
+    await seedComplianceTaskTemplates(existing.orgId, existing.id);
     return;
   }
 
@@ -1042,5 +1043,190 @@ export async function seedDatabase() {
   await storage.createAuditEvent({ orgId: org.id, actorUserId: admin.id, type: "USER_LOGIN", metadata: { email: admin.email } });
   await storage.createAuditEvent({ orgId: org.id, actorUserId: admin.id, type: "CERTIFICATE_GENERATED", metadata: { module: "HIPAA Fundamentals", user: admin.name } });
 
+  await seedComplianceTaskTemplates(org.id, owner.id);
+
   console.log("Seed data created successfully!");
+}
+
+interface TaskTemplateSeed {
+  title: string;
+  description: string;
+  track: string;
+  riskWeight: number;
+  sortOrder: number;
+  checklist: { label: string; requiresEvidence: boolean }[];
+}
+
+const complianceTaskSeeds: TaskTemplateSeed[] = [
+  {
+    title: "Annual HIPAA Risk Assessment",
+    description: "Conduct and document the required annual HIPAA risk assessment covering all systems that create, receive, maintain, or transmit ePHI.",
+    track: "HIPAA",
+    riskWeight: 20,
+    sortOrder: 1,
+    checklist: [
+      { label: "Identify all systems that store or transmit ePHI", requiresEvidence: false },
+      { label: "Document current security measures for each system", requiresEvidence: false },
+      { label: "Assess threats and vulnerabilities", requiresEvidence: false },
+      { label: "Determine risk levels for identified threats", requiresEvidence: false },
+      { label: "Create risk mitigation plan", requiresEvidence: true },
+      { label: "Upload completed risk assessment report", requiresEvidence: true },
+    ],
+  },
+  {
+    title: "HIPAA Privacy Policy Review",
+    description: "Review and update the Notice of Privacy Practices and all privacy-related policies. Ensure they reflect current regulations and office procedures.",
+    track: "HIPAA",
+    riskWeight: 15,
+    sortOrder: 2,
+    checklist: [
+      { label: "Review Notice of Privacy Practices (NPP)", requiresEvidence: false },
+      { label: "Update NPP if regulations changed", requiresEvidence: false },
+      { label: "Verify NPP is posted in the office", requiresEvidence: false },
+      { label: "Confirm patient acknowledgment process is working", requiresEvidence: false },
+      { label: "Upload updated NPP document", requiresEvidence: true },
+    ],
+  },
+  {
+    title: "Business Associate Agreement Audit",
+    description: "Review all vendor relationships involving PHI. Ensure current Business Associate Agreements (BAAs) are in place for every vendor that handles PHI.",
+    track: "HIPAA",
+    riskWeight: 15,
+    sortOrder: 3,
+    checklist: [
+      { label: "List all vendors with access to PHI", requiresEvidence: false },
+      { label: "Verify BAA exists for each vendor", requiresEvidence: false },
+      { label: "Review BAA terms for compliance", requiresEvidence: false },
+      { label: "Renew or update expired BAAs", requiresEvidence: true },
+      { label: "Upload BAA tracking spreadsheet", requiresEvidence: true },
+    ],
+  },
+  {
+    title: "HIPAA Training Compliance Verification",
+    description: "Verify all staff have completed required annual HIPAA training. Document completion and maintain records for audit purposes.",
+    track: "HIPAA",
+    riskWeight: 10,
+    sortOrder: 4,
+    checklist: [
+      { label: "Confirm all active staff have current-year HIPAA training assignments", requiresEvidence: false },
+      { label: "Follow up with staff who have incomplete training", requiresEvidence: false },
+      { label: "Export training completion report", requiresEvidence: true },
+      { label: "Document any staff exemptions or extensions", requiresEvidence: false },
+    ],
+  },
+  {
+    title: "OSHA Written Exposure Control Plan Review",
+    description: "Review and update the OSHA Exposure Control Plan (ECP). Ensure it reflects current procedures, job classifications, and exposure determinations.",
+    track: "OSHA",
+    riskWeight: 20,
+    sortOrder: 5,
+    checklist: [
+      { label: "Review current Exposure Control Plan", requiresEvidence: false },
+      { label: "Update job classifications and exposure determinations", requiresEvidence: false },
+      { label: "Verify engineering controls and work practice controls", requiresEvidence: false },
+      { label: "Update post-exposure evaluation procedures", requiresEvidence: false },
+      { label: "Upload updated Exposure Control Plan", requiresEvidence: true },
+    ],
+  },
+  {
+    title: "OSHA Bloodborne Pathogen Training Verification",
+    description: "Verify all at-risk employees have completed annual Bloodborne Pathogen training as required by OSHA 29 CFR 1910.1030.",
+    track: "OSHA",
+    riskWeight: 15,
+    sortOrder: 6,
+    checklist: [
+      { label: "Identify all employees with occupational exposure", requiresEvidence: false },
+      { label: "Confirm BBP training completed for all at-risk staff", requiresEvidence: false },
+      { label: "Export BBP training completion records", requiresEvidence: true },
+      { label: "Document any training deficiencies and remediation plan", requiresEvidence: false },
+    ],
+  },
+  {
+    title: "OSHA Hazard Communication Program Review",
+    description: "Review the Hazard Communication (HazCom) program. Verify Safety Data Sheets (SDS) are current and accessible for all hazardous chemicals used.",
+    track: "OSHA",
+    riskWeight: 10,
+    sortOrder: 7,
+    checklist: [
+      { label: "Inventory all hazardous chemicals in the office", requiresEvidence: false },
+      { label: "Verify Safety Data Sheets are current and accessible", requiresEvidence: false },
+      { label: "Confirm chemical labeling is correct", requiresEvidence: false },
+      { label: "Review HazCom training records", requiresEvidence: false },
+      { label: "Upload updated chemical inventory list", requiresEvidence: true },
+    ],
+  },
+  {
+    title: "Emergency Action Plan Review",
+    description: "Review and update the office emergency action plan. Verify evacuation routes, emergency contacts, and staff assignments are current.",
+    track: "OSHA",
+    riskWeight: 10,
+    sortOrder: 8,
+    checklist: [
+      { label: "Review evacuation routes and maps", requiresEvidence: false },
+      { label: "Update emergency contact information", requiresEvidence: false },
+      { label: "Verify fire extinguisher inspections are current", requiresEvidence: true },
+      { label: "Conduct or schedule emergency drill", requiresEvidence: false },
+      { label: "Upload updated emergency action plan", requiresEvidence: true },
+    ],
+  },
+];
+
+async function seedComplianceTaskTemplates(orgId: string, ownerId: string) {
+  const existing = await storage.getAllComplianceTaskTemplates();
+  if (existing.length > 0) {
+    await ensureYearlyTaskInstances(orgId);
+    return;
+  }
+
+  for (const seed of complianceTaskSeeds) {
+    const template = await storage.createComplianceTaskTemplate({
+      title: seed.title,
+      description: seed.description,
+      track: seed.track,
+      frequency: "ANNUAL",
+      riskWeight: seed.riskWeight,
+      sortOrder: seed.sortOrder,
+    });
+
+    for (let i = 0; i < seed.checklist.length; i++) {
+      await storage.createChecklistItemTemplate({
+        taskTemplateId: template.id,
+        label: seed.checklist[i].label,
+        requiresEvidence: seed.checklist[i].requiresEvidence,
+        sortOrder: i,
+      });
+    }
+  }
+
+  await ensureYearlyTaskInstances(orgId);
+}
+
+export async function ensureYearlyTaskInstances(orgId: string) {
+  const year = new Date().getFullYear();
+  const existing = await storage.getComplianceTaskInstancesByOrg(orgId, year);
+  if (existing.length > 0) return;
+
+  const templates = await storage.getAllComplianceTaskTemplates();
+  const endOfYear = new Date(year, 11, 31);
+
+  for (const template of templates) {
+    const instance = await storage.createComplianceTaskInstance({
+      orgId,
+      templateId: template.id,
+      year,
+      status: "NOT_STARTED",
+      dueDate: endOfYear,
+    });
+
+    const checklistTemplates = await storage.getChecklistItemTemplatesByTask(template.id);
+    for (const clt of checklistTemplates) {
+      await storage.createChecklistItem({
+        taskInstanceId: instance.id,
+        templateItemId: clt.id,
+        label: clt.label,
+        requiresEvidence: clt.requiresEvidence,
+        sortOrder: clt.sortOrder,
+      });
+    }
+  }
 }

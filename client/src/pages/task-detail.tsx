@@ -1,0 +1,496 @@
+import { useQuery, useMutation } from "@tanstack/react-query";
+import { useParams, useLocation } from "wouter";
+import { Card, CardContent, CardHeader } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Progress } from "@/components/ui/progress";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Textarea } from "@/components/ui/textarea";
+import { useToast } from "@/hooks/use-toast";
+import { queryClient, apiRequest } from "@/lib/queryClient";
+import {
+  ArrowLeft,
+  Shield,
+  Upload,
+  Trash2,
+  FileText,
+  CheckCircle,
+  Clock,
+  AlertTriangle,
+  Download,
+} from "lucide-react";
+import { useState, useRef } from "react";
+
+interface EvidenceItem {
+  id: string;
+  taskInstanceId: string;
+  checklistItemId: string | null;
+  orgId: string;
+  fileName: string;
+  filePath: string;
+  fileSize: number;
+  mimeType: string;
+  uploadedByUserId: string;
+  uploadedByName: string;
+  createdAt: string;
+}
+
+interface ChecklistItem {
+  id: string;
+  taskInstanceId: string;
+  templateItemId: string;
+  label: string;
+  requiresEvidence: boolean;
+  isCompleted: boolean;
+  completedAt: string | null;
+  completedByName: string | null;
+  sortOrder: number;
+  evidence: EvidenceItem[];
+}
+
+interface TaskDetail {
+  id: string;
+  orgId: string;
+  templateId: string;
+  year: number;
+  status: string;
+  dueDate: string | null;
+  completedAt: string | null;
+  completedByName: string | null;
+  notes: string | null;
+  title: string;
+  description: string;
+  track: string;
+  riskWeight: number;
+  checklist: ChecklistItem[];
+  generalEvidence: EvidenceItem[];
+}
+
+function statusBadge(status: string) {
+  switch (status) {
+    case "COMPLETED":
+      return <Badge variant="default">Completed</Badge>;
+    case "OVERDUE":
+      return <Badge variant="destructive">Overdue</Badge>;
+    case "IN_PROGRESS":
+      return <Badge variant="secondary">In Progress</Badge>;
+    default:
+      return <Badge variant="outline">Not Started</Badge>;
+  }
+}
+
+function StatusIcon({ status }: { status: string }) {
+  switch (status) {
+    case "COMPLETED":
+      return <CheckCircle className="h-6 w-6 text-green-500" />;
+    case "OVERDUE":
+      return <AlertTriangle className="h-6 w-6 text-red-500" />;
+    case "IN_PROGRESS":
+      return <Clock className="h-6 w-6 text-blue-500" />;
+    default:
+      return <Shield className="h-6 w-6 text-muted-foreground" />;
+  }
+}
+
+function formatFileSize(bytes: number) {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+export default function TaskDetailPage() {
+  const { id } = useParams<{ id: string }>();
+  const [, navigate] = useLocation();
+  const { toast } = useToast();
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [uploadingItemId, setUploadingItemId] = useState<string | null>(null);
+  const [notes, setNotes] = useState<string>("");
+  const [notesInitialized, setNotesInitialized] = useState(false);
+
+  const { data, isLoading } = useQuery<TaskDetail>({
+    queryKey: ["/api/tasks", id],
+    queryFn: async () => {
+      const res = await fetch(`/api/tasks/${id}`, { credentials: "include" });
+      if (!res.ok) throw new Error("Failed to fetch task");
+      return res.json();
+    },
+  });
+
+  if (data && !notesInitialized) {
+    setNotes(data.notes || "");
+    setNotesInitialized(true);
+  }
+
+  const toggleChecklistMutation = useMutation({
+    mutationFn: async ({ itemId, isCompleted }: { itemId: string; isCompleted: boolean }) => {
+      await apiRequest("PATCH", `/api/tasks/${id}/checklist/${itemId}`, { isCompleted });
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/tasks", id] });
+    },
+    onError: (err: any) => {
+      toast({ title: "Error", description: err.message, variant: "destructive" });
+    },
+  });
+
+  const updateStatusMutation = useMutation({
+    mutationFn: async ({ status }: { status: string }) => {
+      await apiRequest("PATCH", `/api/tasks/${id}/status`, { status, notes });
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/tasks", id] });
+      queryClient.invalidateQueries({ queryKey: ["/api/tasks"] });
+      toast({ title: "Status updated" });
+    },
+    onError: (err: any) => {
+      toast({ title: "Cannot update status", description: err.message, variant: "destructive" });
+    },
+  });
+
+  const uploadEvidenceMutation = useMutation({
+    mutationFn: async ({ file, checklistItemId }: { file: File; checklistItemId?: string }) => {
+      const formData = new FormData();
+      formData.append("file", file);
+      if (checklistItemId) formData.append("checklistItemId", checklistItemId);
+
+      const res = await fetch(`/api/tasks/${id}/evidence`, {
+        method: "POST",
+        body: formData,
+        credentials: "include",
+      });
+      if (!res.ok) {
+        const err = await res.json();
+        throw new Error(err.message);
+      }
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/tasks", id] });
+      toast({ title: "Evidence uploaded" });
+      setUploadingItemId(null);
+    },
+    onError: (err: any) => {
+      toast({ title: "Upload failed", description: err.message, variant: "destructive" });
+    },
+  });
+
+  const deleteEvidenceMutation = useMutation({
+    mutationFn: async (evidenceId: string) => {
+      await apiRequest("DELETE", `/api/tasks/${id}/evidence/${evidenceId}`);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/tasks", id] });
+      toast({ title: "Evidence removed" });
+    },
+    onError: (err: any) => {
+      toast({ title: "Error", description: err.message, variant: "destructive" });
+    },
+  });
+
+  const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>, checklistItemId?: string) => {
+    const file = e.target.files?.[0];
+    if (file) {
+      uploadEvidenceMutation.mutate({ file, checklistItemId });
+    }
+    e.target.value = "";
+  };
+
+  if (isLoading) {
+    return (
+      <div className="space-y-6 p-6">
+        <Skeleton className="h-8 w-64" />
+        <Skeleton className="h-48" />
+        <Skeleton className="h-96" />
+      </div>
+    );
+  }
+
+  if (!data) return null;
+
+  const totalChecklist = data.checklist.length;
+  const completedChecklist = data.checklist.filter((c) => c.isCompleted).length;
+  const completionPercent = totalChecklist > 0 ? Math.round((completedChecklist / totalChecklist) * 100) : 0;
+  const allChecklistComplete = completedChecklist === totalChecklist;
+  const evidenceRequiredSatisfied = data.checklist
+    .filter((c) => c.requiresEvidence)
+    .every((c) => c.isCompleted && c.evidence.length > 0);
+  const canComplete = allChecklistComplete && evidenceRequiredSatisfied && data.status !== "COMPLETED";
+
+  return (
+    <div className="space-y-6 p-6">
+      <div className="flex items-center gap-3">
+        <Button
+          variant="ghost"
+          size="icon"
+          onClick={() => navigate("/app/tasks")}
+          data-testid="button-back"
+        >
+          <ArrowLeft className="h-4 w-4" />
+        </Button>
+        <div className="flex-1">
+          <div className="flex items-center gap-3 flex-wrap">
+            <StatusIcon status={data.status} />
+            <h1 className="text-2xl font-bold" data-testid="text-task-detail-title">
+              {data.title}
+            </h1>
+            {statusBadge(data.status)}
+            <Badge variant="outline">{data.track}</Badge>
+          </div>
+          <p className="mt-1 text-muted-foreground">{data.description}</p>
+        </div>
+      </div>
+
+      <div className="grid gap-4 sm:grid-cols-3">
+        <Card data-testid="card-task-year">
+          <CardContent className="p-4">
+            <p className="text-sm text-muted-foreground">Year</p>
+            <p className="text-lg font-semibold">{data.year}</p>
+          </CardContent>
+        </Card>
+        <Card data-testid="card-task-due">
+          <CardContent className="p-4">
+            <p className="text-sm text-muted-foreground">Due Date</p>
+            <p className="text-lg font-semibold">
+              {data.dueDate ? new Date(data.dueDate).toLocaleDateString() : "No due date"}
+            </p>
+          </CardContent>
+        </Card>
+        <Card data-testid="card-task-progress">
+          <CardContent className="p-4">
+            <p className="text-sm text-muted-foreground">Progress</p>
+            <div className="flex items-center gap-2 mt-1">
+              <Progress value={completionPercent} className="h-2 flex-1" />
+              <span className="text-sm font-semibold">{completionPercent}%</span>
+            </div>
+            <p className="text-xs text-muted-foreground mt-1">
+              {completedChecklist} of {totalChecklist} items
+            </p>
+          </CardContent>
+        </Card>
+      </div>
+
+      <Card data-testid="card-checklist">
+        <CardHeader className="flex flex-row items-center justify-between gap-2 pb-2">
+          <div>
+            <h3 className="font-semibold">Evidence Checklist</h3>
+            <p className="text-sm text-muted-foreground">
+              Complete all items to mark this task as done
+            </p>
+          </div>
+          <CheckCircle className="h-5 w-5 text-muted-foreground" />
+        </CardHeader>
+        <CardContent className="pt-2">
+          <ul className="space-y-4">
+            {data.checklist.map((item) => (
+              <li
+                key={item.id}
+                className="rounded-md border p-3 space-y-2"
+                data-testid={`checklist-item-${item.id}`}
+              >
+                <div className="flex items-start gap-3">
+                  <Checkbox
+                    checked={item.isCompleted}
+                    disabled={
+                      data.status === "COMPLETED" ||
+                      toggleChecklistMutation.isPending ||
+                      (item.requiresEvidence && item.evidence.length === 0 && !item.isCompleted)
+                    }
+                    onCheckedChange={(checked) => {
+                      toggleChecklistMutation.mutate({
+                        itemId: item.id,
+                        isCompleted: !!checked,
+                      });
+                    }}
+                    data-testid={`checkbox-item-${item.id}`}
+                  />
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span
+                        className={`text-sm ${item.isCompleted ? "line-through text-muted-foreground" : ""}`}
+                      >
+                        {item.label}
+                      </span>
+                      {item.requiresEvidence && (
+                        <Badge variant="outline" className="text-xs">
+                          Evidence Required
+                        </Badge>
+                      )}
+                    </div>
+                    {item.completedByName && item.completedAt && (
+                      <p className="text-xs text-muted-foreground mt-1">
+                        Completed by {item.completedByName} on{" "}
+                        {new Date(item.completedAt).toLocaleDateString()}
+                      </p>
+                    )}
+                  </div>
+                  {data.status !== "COMPLETED" && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => {
+                        setUploadingItemId(item.id);
+                        fileInputRef.current?.click();
+                      }}
+                      disabled={uploadEvidenceMutation.isPending}
+                      data-testid={`button-upload-evidence-${item.id}`}
+                    >
+                      <Upload className="h-3 w-3 mr-1" />
+                      Upload
+                    </Button>
+                  )}
+                </div>
+
+                {item.evidence.length > 0 && (
+                  <div className="ml-7 space-y-1.5">
+                    {item.evidence.map((ev) => (
+                      <div
+                        key={ev.id}
+                        className="flex items-center justify-between gap-2 rounded-md bg-muted/50 px-3 py-1.5 text-sm"
+                        data-testid={`evidence-${ev.id}`}
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          <FileText className="h-3 w-3 shrink-0 text-muted-foreground" />
+                          <span className="truncate">{ev.fileName}</span>
+                          <span className="text-xs text-muted-foreground shrink-0">
+                            ({formatFileSize(ev.fileSize)})
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-1 shrink-0">
+                          <a
+                            href={`/api/uploads/${ev.filePath}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                          >
+                            <Button size="icon" variant="ghost" data-testid={`button-download-${ev.id}`}>
+                              <Download className="h-3 w-3" />
+                            </Button>
+                          </a>
+                          {data.status !== "COMPLETED" && (
+                            <Button
+                              size="icon"
+                              variant="ghost"
+                              onClick={() => deleteEvidenceMutation.mutate(ev.id)}
+                              disabled={deleteEvidenceMutation.isPending}
+                              data-testid={`button-delete-evidence-${ev.id}`}
+                            >
+                              <Trash2 className="h-3 w-3" />
+                            </Button>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </li>
+            ))}
+          </ul>
+        </CardContent>
+      </Card>
+
+      {data.generalEvidence.length > 0 && (
+        <Card data-testid="card-general-evidence">
+          <CardHeader className="pb-2">
+            <h3 className="font-semibold">General Evidence</h3>
+          </CardHeader>
+          <CardContent className="pt-2 space-y-1.5">
+            {data.generalEvidence.map((ev) => (
+              <div
+                key={ev.id}
+                className="flex items-center justify-between gap-2 rounded-md bg-muted/50 px-3 py-1.5 text-sm"
+                data-testid={`general-evidence-${ev.id}`}
+              >
+                <div className="flex items-center gap-2 min-w-0">
+                  <FileText className="h-3 w-3 shrink-0 text-muted-foreground" />
+                  <span className="truncate">{ev.fileName}</span>
+                  <span className="text-xs text-muted-foreground">
+                    ({formatFileSize(ev.fileSize)}) - {ev.uploadedByName}
+                  </span>
+                </div>
+                <div className="flex items-center gap-1 shrink-0">
+                  <a
+                    href={`/api/uploads/${ev.filePath}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    <Button size="icon" variant="ghost">
+                      <Download className="h-3 w-3" />
+                    </Button>
+                  </a>
+                  {data.status !== "COMPLETED" && (
+                    <Button
+                      size="icon"
+                      variant="ghost"
+                      onClick={() => deleteEvidenceMutation.mutate(ev.id)}
+                    >
+                      <Trash2 className="h-3 w-3" />
+                    </Button>
+                  )}
+                </div>
+              </div>
+            ))}
+          </CardContent>
+        </Card>
+      )}
+
+      <Card data-testid="card-notes">
+        <CardHeader className="pb-2">
+          <h3 className="font-semibold">Notes</h3>
+        </CardHeader>
+        <CardContent className="pt-2">
+          <Textarea
+            value={notes}
+            onChange={(e) => setNotes(e.target.value)}
+            placeholder="Add notes about this compliance task..."
+            className="resize-none"
+            rows={3}
+            disabled={data.status === "COMPLETED"}
+            data-testid="textarea-notes"
+          />
+        </CardContent>
+      </Card>
+
+      {data.status !== "COMPLETED" && (
+        <div className="flex items-center justify-end gap-3 flex-wrap">
+          {data.status !== "IN_PROGRESS" && (
+            <Button
+              variant="outline"
+              onClick={() => updateStatusMutation.mutate({ status: "IN_PROGRESS" })}
+              disabled={updateStatusMutation.isPending}
+              data-testid="button-mark-in-progress"
+            >
+              <Clock className="h-4 w-4 mr-2" />
+              Mark In Progress
+            </Button>
+          )}
+          <Button
+            onClick={() => updateStatusMutation.mutate({ status: "COMPLETED" })}
+            disabled={!canComplete || updateStatusMutation.isPending}
+            data-testid="button-mark-complete"
+          >
+            <CheckCircle className="h-4 w-4 mr-2" />
+            Mark Complete
+          </Button>
+        </div>
+      )}
+
+      {data.status === "COMPLETED" && data.completedByName && data.completedAt && (
+        <div className="flex items-center gap-2 rounded-md border border-green-200 bg-green-50 p-3 text-sm text-green-800 dark:border-green-800 dark:bg-green-900/20 dark:text-green-300">
+          <CheckCircle className="h-4 w-4 shrink-0" />
+          <span>
+            Completed by {data.completedByName} on{" "}
+            {new Date(data.completedAt).toLocaleDateString()}
+          </span>
+        </div>
+      )}
+
+      <input
+        ref={fileInputRef}
+        type="file"
+        className="hidden"
+        onChange={(e) => handleFileSelect(e, uploadingItemId || undefined)}
+        data-testid="input-file-upload"
+      />
+    </div>
+  );
+}

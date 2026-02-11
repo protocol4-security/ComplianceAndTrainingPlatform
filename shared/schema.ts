@@ -120,6 +120,66 @@ export const trackLabels = pgTable("track_labels", {
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 
+export const complianceTaskStatusEnum = pgEnum("compliance_task_status", ["NOT_STARTED", "IN_PROGRESS", "COMPLETED", "OVERDUE"]);
+
+export const complianceTaskTemplates = pgTable("compliance_task_templates", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  title: text("title").notNull(),
+  description: text("description").notNull(),
+  track: text("track").notNull().default("HIPAA"),
+  frequency: text("frequency").notNull().default("ANNUAL"),
+  riskWeight: integer("risk_weight").notNull().default(10),
+  sortOrder: integer("sort_order").notNull().default(0),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const complianceTaskInstances = pgTable("compliance_task_instances", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  orgId: varchar("org_id").notNull().references(() => organizations.id),
+  templateId: varchar("template_id").notNull().references(() => complianceTaskTemplates.id),
+  year: integer("year").notNull(),
+  status: complianceTaskStatusEnum("status").notNull().default("NOT_STARTED"),
+  dueDate: timestamp("due_date"),
+  completedAt: timestamp("completed_at"),
+  completedByUserId: varchar("completed_by_user_id"),
+  notes: text("notes"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+export const complianceChecklistItemTemplates = pgTable("compliance_checklist_item_templates", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  taskTemplateId: varchar("task_template_id").notNull().references(() => complianceTaskTemplates.id),
+  label: text("label").notNull(),
+  requiresEvidence: boolean("requires_evidence").default(false).notNull(),
+  sortOrder: integer("sort_order").notNull().default(0),
+});
+
+export const complianceChecklistItems = pgTable("compliance_checklist_items", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  taskInstanceId: varchar("task_instance_id").notNull().references(() => complianceTaskInstances.id),
+  templateItemId: varchar("template_item_id").notNull().references(() => complianceChecklistItemTemplates.id),
+  label: text("label").notNull(),
+  requiresEvidence: boolean("requires_evidence").default(false).notNull(),
+  isCompleted: boolean("is_completed").default(false).notNull(),
+  completedAt: timestamp("completed_at"),
+  completedByUserId: varchar("completed_by_user_id"),
+  sortOrder: integer("sort_order").notNull().default(0),
+});
+
+export const complianceTaskEvidence = pgTable("compliance_task_evidence", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  taskInstanceId: varchar("task_instance_id").notNull().references(() => complianceTaskInstances.id),
+  checklistItemId: varchar("checklist_item_id").references(() => complianceChecklistItems.id),
+  orgId: varchar("org_id").notNull().references(() => organizations.id),
+  fileName: text("file_name").notNull(),
+  filePath: text("file_path").notNull(),
+  fileSize: integer("file_size").notNull(),
+  mimeType: text("mime_type").notNull(),
+  uploadedByUserId: varchar("uploaded_by_user_id").notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
 export const insertOrganizationSchema = createInsertSchema(organizations).omit({ id: true, createdAt: true });
 export const insertUserSchema = createInsertSchema(users).omit({ id: true, createdAt: true });
 export const insertModuleTemplateSchema = createInsertSchema(moduleTemplates).omit({ id: true, createdAt: true });
@@ -130,6 +190,11 @@ export const insertCertificateSchema = createInsertSchema(certificates).omit({ i
 export const insertAuditEventSchema = createInsertSchema(auditEvents).omit({ id: true, createdAt: true });
 export const insertExportJobSchema = createInsertSchema(exportJobs).omit({ id: true, createdAt: true });
 export const insertTrackLabelSchema = createInsertSchema(trackLabels).omit({ id: true, createdAt: true });
+export const insertComplianceTaskTemplateSchema = createInsertSchema(complianceTaskTemplates).omit({ id: true, createdAt: true });
+export const insertComplianceTaskInstanceSchema = createInsertSchema(complianceTaskInstances).omit({ id: true, createdAt: true, updatedAt: true });
+export const insertComplianceChecklistItemTemplateSchema = createInsertSchema(complianceChecklistItemTemplates).omit({ id: true });
+export const insertComplianceChecklistItemSchema = createInsertSchema(complianceChecklistItems).omit({ id: true });
+export const insertComplianceTaskEvidenceSchema = createInsertSchema(complianceTaskEvidence).omit({ id: true, createdAt: true });
 
 export type Organization = typeof organizations.$inferSelect;
 export type InsertOrganization = z.infer<typeof insertOrganizationSchema>;
@@ -151,6 +216,16 @@ export type ExportJob = typeof exportJobs.$inferSelect;
 export type InsertExportJob = z.infer<typeof insertExportJobSchema>;
 export type TrackLabel = typeof trackLabels.$inferSelect;
 export type InsertTrackLabel = z.infer<typeof insertTrackLabelSchema>;
+export type ComplianceTaskTemplate = typeof complianceTaskTemplates.$inferSelect;
+export type InsertComplianceTaskTemplate = z.infer<typeof insertComplianceTaskTemplateSchema>;
+export type ComplianceTaskInstance = typeof complianceTaskInstances.$inferSelect;
+export type InsertComplianceTaskInstance = z.infer<typeof insertComplianceTaskInstanceSchema>;
+export type ComplianceChecklistItemTemplate = typeof complianceChecklistItemTemplates.$inferSelect;
+export type InsertComplianceChecklistItemTemplate = z.infer<typeof insertComplianceChecklistItemTemplateSchema>;
+export type ComplianceChecklistItem = typeof complianceChecklistItems.$inferSelect;
+export type InsertComplianceChecklistItem = z.infer<typeof insertComplianceChecklistItemSchema>;
+export type ComplianceTaskEvidence = typeof complianceTaskEvidence.$inferSelect;
+export type InsertComplianceTaskEvidence = z.infer<typeof insertComplianceTaskEvidenceSchema>;
 
 export const loginSchema = z.object({
   email: z.string().email("Valid email required"),

@@ -16,6 +16,7 @@ import {
   Wrench,
   Award,
   ClipboardList,
+  ClipboardCheck,
 } from "lucide-react";
 import logoImg from "@assets/Transparent_Logo_1770822581443.png";
 import {
@@ -46,6 +47,7 @@ const mainNav = [
 ];
 
 const complianceNav = [
+  { title: "Compliance Tasks", url: "/app/tasks", icon: ClipboardCheck, testId: "link-tasks" },
   { title: "Training Tracker", url: "/app/tracker", icon: ClipboardList, testId: "link-tracker" },
   { title: "Module Builder", url: "/app/builder", icon: Wrench, testId: "link-builder" },
   { title: "Records", url: "/app/records", icon: FileText, testId: "link-records" },

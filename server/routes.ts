@@ -2,12 +2,29 @@ import type { Express, Request, Response, NextFunction } from "express";
 import { createServer, type Server } from "http";
 import session from "express-session";
 import bcrypt from "bcryptjs";
+import multer from "multer";
+import path from "path";
+import fs from "fs";
 import { storage } from "./storage";
-import { seedDatabase } from "./seed";
+import { seedDatabase, ensureYearlyTaskInstances } from "./seed";
 import { loginSchema, signupSchema, inviteStaffSchema, assignTrainingSchema, assignByRoleSchema, changePasswordSchema, resetPasswordSchema, createCustomModuleSchema, updateCustomModuleSchema, createQuizQuestionSchema, updateQuizQuestionSchema, createTrackLabelSchema } from "@shared/schema";
 import { z } from "zod";
 import connectPgSimple from "connect-pg-simple";
 import { pool } from "./db";
+
+const uploadsDir = path.join(process.cwd(), "uploads");
+if (!fs.existsSync(uploadsDir)) fs.mkdirSync(uploadsDir, { recursive: true });
+
+const upload = multer({
+  storage: multer.diskStorage({
+    destination: (_req, _file, cb) => cb(null, uploadsDir),
+    filename: (_req, file, cb) => {
+      const uniqueSuffix = `${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
+      cb(null, `${uniqueSuffix}-${file.originalname.replace(/[^a-zA-Z0-9._-]/g, '_')}`);
+    },
+  }),
+  limits: { fileSize: 10 * 1024 * 1024 },
+});
 
 const PgSession = connectPgSimple(session);
 
@@ -1061,7 +1078,7 @@ export async function registerRoutes(
     const total = relevantAssignments.length;
     const completionPercentage = total > 0 ? Math.round((completed.length / total) * 100) : 0;
 
-    let riskScore = 0;
+    let trainingRisk = 0;
     const riskFactors: string[] = [];
 
     if (isAdmin) {
@@ -1081,22 +1098,22 @@ export async function registerRoutes(
       const practiceCompletion = total > 0 ? completionPercentage : 0;
 
       if (total === 0 || practiceCompletion === 0) {
-        riskScore = 90;
+        trainingRisk = 90;
       } else if (practiceCompletion < 70) {
-        riskScore = 60 + Math.round((70 - practiceCompletion) * 0.4);
+        trainingRisk = 60 + Math.round((70 - practiceCompletion) * 0.4);
       } else if (practiceCompletion < 90) {
-        riskScore = 25 + Math.round((90 - practiceCompletion) * 1.5);
+        trainingRisk = 25 + Math.round((90 - practiceCompletion) * 1.5);
       } else if (practiceCompletion < 100) {
-        riskScore = 5 + Math.round((100 - practiceCompletion) * 1.5);
+        trainingRisk = 5 + Math.round((100 - practiceCompletion) * 1.5);
       } else {
-        riskScore = 0;
+        trainingRisk = 0;
       }
 
       if (overdue.length > 0) {
-        riskScore += Math.min(overdue.length * 3, 10);
+        trainingRisk += Math.min(overdue.length * 3, 10);
       }
 
-      riskScore = Math.min(riskScore, 100);
+      trainingRisk = Math.min(trainingRisk, 100);
 
       if (total === 0) {
         riskFactors.push("No training has been assigned to any staff");
@@ -1122,23 +1139,23 @@ export async function registerRoutes(
       }
     } else {
       if (total === 0) {
-        riskScore = 30;
+        trainingRisk = 30;
       } else if (completionPercentage < 70) {
-        riskScore = 60 + Math.round((70 - completionPercentage) * 0.5);
+        trainingRisk = 60 + Math.round((70 - completionPercentage) * 0.5);
       } else if (completionPercentage < 90) {
-        riskScore = 25 + Math.round((90 - completionPercentage) * 1.5);
+        trainingRisk = 25 + Math.round((90 - completionPercentage) * 1.5);
       } else if (completionPercentage < 100) {
-        riskScore = 5 + Math.round((100 - completionPercentage) * 1.5);
+        trainingRisk = 5 + Math.round((100 - completionPercentage) * 1.5);
       } else {
-        riskScore = 0;
+        trainingRisk = 0;
       }
 
       if (overdue.length > 0) {
-        riskScore += Math.min(overdue.length * 10, 30);
+        trainingRisk += Math.min(overdue.length * 10, 30);
         riskFactors.push(`You have ${overdue.length} overdue training assignment(s)`);
       }
 
-      riskScore = Math.min(riskScore, 100);
+      trainingRisk = Math.min(trainingRisk, 100);
 
       if (total === 0) {
         riskFactors.push("You have no training assignments yet");
@@ -1146,6 +1163,40 @@ export async function registerRoutes(
         riskFactors.push(`You have completed ${completed.length} of ${total} assigned training(s)`);
       }
     }
+
+    let taskRisk = 0;
+    if (isAdmin) {
+      const currentYear = new Date().getFullYear();
+      const taskInstances = await storage.getComplianceTaskInstancesByOrg(orgId, currentYear);
+      if (taskInstances.length > 0) {
+        const templates = await storage.getAllComplianceTaskTemplates();
+        let totalWeight = 0;
+        let incompleteWeight = 0;
+        for (const inst of taskInstances) {
+          const tmpl = templates.find(t => t.id === inst.templateId);
+          const weight = tmpl?.riskWeight || 10;
+          totalWeight += weight;
+          if (inst.status !== "COMPLETED") {
+            incompleteWeight += weight;
+          }
+          if (inst.status === "OVERDUE") {
+            incompleteWeight += Math.round(weight * 0.5);
+          }
+        }
+        taskRisk = totalWeight > 0 ? Math.min(Math.round((incompleteWeight / totalWeight) * 100), 100) : 0;
+
+        const completedTasks = taskInstances.filter(t => t.status === "COMPLETED").length;
+        const overdueTasks = taskInstances.filter(t => t.status === "OVERDUE").length;
+        if (completedTasks < taskInstances.length) {
+          riskFactors.push(`${taskInstances.length - completedTasks} of ${taskInstances.length} compliance tasks incomplete`);
+        }
+        if (overdueTasks > 0) {
+          riskFactors.push(`${overdueTasks} compliance task(s) are overdue`);
+        }
+      }
+    }
+
+    const riskScore = Math.min(Math.round(trainingRisk * 0.6 + taskRisk * 0.4), 100);
 
     let complianceStatus: "COMPLIANT" | "AT_RISK" | "NON_COMPLIANT" = "COMPLIANT";
     if (completionPercentage >= 90 && overdue.length === 0 && total > 0) {
@@ -1401,6 +1452,260 @@ export async function registerRoutes(
       pricePerStaff: 12,
       totalMonthly: activeCount * 12,
     });
+  });
+
+  // Compliance Tasks
+  app.get("/api/tasks", requireRole("OWNER", "OFFICE_ADMIN", "COMPLIANCE_OFFICER"), async (req, res) => {
+    const orgId = req.session.orgId!;
+    const year = req.query.year ? parseInt(req.query.year as string) : new Date().getFullYear();
+
+    await ensureYearlyTaskInstances(orgId);
+
+    const instances = await storage.getComplianceTaskInstancesByOrg(orgId, year);
+    const templates = await storage.getAllComplianceTaskTemplates();
+    const staff = await storage.getUsersByOrg(orgId);
+
+    const enriched = await Promise.all(instances.map(async (inst) => {
+      const template = templates.find(t => t.id === inst.templateId);
+      const checklistItems = await storage.getChecklistItemsByInstance(inst.id);
+      const completedBy = inst.completedByUserId ? staff.find(s => s.id === inst.completedByUserId) : null;
+      const totalChecklist = checklistItems.length;
+      const completedChecklist = checklistItems.filter(c => c.isCompleted).length;
+
+      return {
+        ...inst,
+        title: template?.title || "Unknown",
+        description: template?.description || "",
+        track: template?.track || "",
+        riskWeight: template?.riskWeight || 0,
+        completedByName: completedBy?.name || null,
+        totalChecklist,
+        completedChecklist,
+        dueDate: inst.dueDate ? inst.dueDate.toISOString() : null,
+        completedAt: inst.completedAt ? inst.completedAt.toISOString() : null,
+        createdAt: inst.createdAt.toISOString(),
+        updatedAt: inst.updatedAt.toISOString(),
+      };
+    }));
+
+    const total = enriched.length;
+    const completed = enriched.filter(t => t.status === "COMPLETED").length;
+    const overdue = enriched.filter(t => t.status === "OVERDUE").length;
+    const inProgress = enriched.filter(t => t.status === "IN_PROGRESS").length;
+    const notStarted = enriched.filter(t => t.status === "NOT_STARTED").length;
+
+    res.json({
+      tasks: enriched,
+      summary: { total, completed, overdue, inProgress, notStarted, year },
+    });
+  });
+
+  app.get("/api/tasks/:id", requireRole("OWNER", "OFFICE_ADMIN", "COMPLIANCE_OFFICER"), async (req, res) => {
+    const instance = await storage.getComplianceTaskInstance(req.params.id);
+    if (!instance || instance.orgId !== req.session.orgId!) {
+      return res.status(404).json({ message: "Task not found" });
+    }
+
+    const template = await storage.getComplianceTaskTemplate(instance.templateId);
+    const checklistItems = await storage.getChecklistItemsByInstance(instance.id);
+    const evidence = await storage.getEvidenceByInstance(instance.id);
+    const staff = await storage.getUsersByOrg(req.session.orgId!);
+
+    const completedBy = instance.completedByUserId ? staff.find(s => s.id === instance.completedByUserId) : null;
+
+    const enrichedChecklist = await Promise.all(checklistItems.map(async (item) => {
+      const itemEvidence = evidence.filter(e => e.checklistItemId === item.id);
+      const completedByUser = item.completedByUserId ? staff.find(s => s.id === item.completedByUserId) : null;
+      return {
+        ...item,
+        completedAt: item.completedAt ? item.completedAt.toISOString() : null,
+        completedByName: completedByUser?.name || null,
+        evidence: itemEvidence.map(e => ({
+          ...e,
+          createdAt: e.createdAt.toISOString(),
+          uploadedByName: staff.find(s => s.id === e.uploadedByUserId)?.name || "Unknown",
+        })),
+      };
+    }));
+
+    const generalEvidence = evidence.filter(e => !e.checklistItemId).map(e => ({
+      ...e,
+      createdAt: e.createdAt.toISOString(),
+      uploadedByName: staff.find(s => s.id === e.uploadedByUserId)?.name || "Unknown",
+    }));
+
+    res.json({
+      ...instance,
+      title: template?.title || "Unknown",
+      description: template?.description || "",
+      track: template?.track || "",
+      riskWeight: template?.riskWeight || 0,
+      completedByName: completedBy?.name || null,
+      dueDate: instance.dueDate ? instance.dueDate.toISOString() : null,
+      completedAt: instance.completedAt ? instance.completedAt.toISOString() : null,
+      createdAt: instance.createdAt.toISOString(),
+      updatedAt: instance.updatedAt.toISOString(),
+      checklist: enrichedChecklist,
+      generalEvidence,
+    });
+  });
+
+  app.patch("/api/tasks/:id/status", requireRole("OWNER", "OFFICE_ADMIN", "COMPLIANCE_OFFICER"), async (req, res) => {
+    const instance = await storage.getComplianceTaskInstance(req.params.id);
+    if (!instance || instance.orgId !== req.session.orgId!) {
+      return res.status(404).json({ message: "Task not found" });
+    }
+
+    const { status, notes } = req.body;
+    if (!["NOT_STARTED", "IN_PROGRESS", "COMPLETED", "OVERDUE"].includes(status)) {
+      return res.status(400).json({ message: "Invalid status" });
+    }
+
+    if (status === "COMPLETED") {
+      const checklistItems = await storage.getChecklistItemsByInstance(instance.id);
+      const evidenceRequiredItems = checklistItems.filter(c => c.requiresEvidence);
+      for (const item of evidenceRequiredItems) {
+        if (!item.isCompleted) {
+          return res.status(400).json({ message: "All checklist items requiring evidence must be completed before marking this task as complete" });
+        }
+        const itemEvidence = await storage.getEvidenceByChecklistItem(item.id);
+        if (itemEvidence.length === 0) {
+          return res.status(400).json({ message: `Checklist item "${item.label}" requires evidence to be uploaded` });
+        }
+      }
+      const allCompleted = checklistItems.every(c => c.isCompleted);
+      if (!allCompleted) {
+        return res.status(400).json({ message: "All checklist items must be completed before marking this task as complete" });
+      }
+    }
+
+    const updateData: any = { status };
+    if (status === "COMPLETED") {
+      updateData.completedAt = new Date();
+      updateData.completedByUserId = req.session.userId;
+    } else {
+      updateData.completedAt = null;
+      updateData.completedByUserId = null;
+    }
+    if (notes !== undefined) updateData.notes = notes;
+
+    const updated = await storage.updateComplianceTaskInstance(instance.id, updateData);
+
+    const template = await storage.getComplianceTaskTemplate(instance.templateId);
+    await storage.createAuditEvent({
+      orgId: req.session.orgId!,
+      actorUserId: req.session.userId!,
+      type: "COMPLIANCE_TASK_UPDATED",
+      metadata: { task: template?.title, status, year: instance.year },
+    });
+
+    res.json(updated);
+  });
+
+  app.patch("/api/tasks/:taskId/checklist/:itemId", requireRole("OWNER", "OFFICE_ADMIN", "COMPLIANCE_OFFICER"), async (req, res) => {
+    const instance = await storage.getComplianceTaskInstance(req.params.taskId);
+    if (!instance || instance.orgId !== req.session.orgId!) {
+      return res.status(404).json({ message: "Task not found" });
+    }
+
+    const item = await storage.getChecklistItem(req.params.itemId);
+    if (!item || item.taskInstanceId !== instance.id) {
+      return res.status(404).json({ message: "Checklist item not found" });
+    }
+
+    const { isCompleted } = req.body;
+
+    if (isCompleted && item.requiresEvidence) {
+      const itemEvidence = await storage.getEvidenceByChecklistItem(item.id);
+      if (itemEvidence.length === 0) {
+        return res.status(400).json({ message: "Evidence must be uploaded before completing this item" });
+      }
+    }
+
+    const updated = await storage.updateChecklistItem(item.id, {
+      isCompleted: !!isCompleted,
+      completedAt: isCompleted ? new Date() : null,
+      completedByUserId: isCompleted ? req.session.userId! : null,
+    });
+
+    if (instance.status === "NOT_STARTED" && isCompleted) {
+      await storage.updateComplianceTaskInstance(instance.id, { status: "IN_PROGRESS" });
+    }
+
+    res.json(updated);
+  });
+
+  app.post("/api/tasks/:taskId/evidence", requireRole("OWNER", "OFFICE_ADMIN", "COMPLIANCE_OFFICER"), upload.single("file"), async (req, res) => {
+    try {
+      const instance = await storage.getComplianceTaskInstance(req.params.taskId);
+      if (!instance || instance.orgId !== req.session.orgId!) {
+        return res.status(404).json({ message: "Task not found" });
+      }
+
+      if (!req.file) {
+        return res.status(400).json({ message: "No file uploaded" });
+      }
+
+      const evidence = await storage.createEvidence({
+        taskInstanceId: instance.id,
+        checklistItemId: req.body.checklistItemId || null,
+        orgId: req.session.orgId!,
+        fileName: req.file.originalname,
+        filePath: req.file.filename,
+        fileSize: req.file.size,
+        mimeType: req.file.mimetype,
+        uploadedByUserId: req.session.userId!,
+      });
+
+      const template = await storage.getComplianceTaskTemplate(instance.templateId);
+      await storage.createAuditEvent({
+        orgId: req.session.orgId!,
+        actorUserId: req.session.userId!,
+        type: "COMPLIANCE_EVIDENCE_UPLOADED",
+        metadata: { task: template?.title, fileName: req.file.originalname },
+      });
+
+      res.json(evidence);
+    } catch (err: any) {
+      res.status(400).json({ message: err.message });
+    }
+  });
+
+  app.delete("/api/tasks/:taskId/evidence/:evidenceId", requireRole("OWNER", "OFFICE_ADMIN", "COMPLIANCE_OFFICER"), async (req, res) => {
+    const instance = await storage.getComplianceTaskInstance(req.params.taskId);
+    if (!instance || instance.orgId !== req.session.orgId!) {
+      return res.status(404).json({ message: "Task not found" });
+    }
+
+    const evidence = await storage.getEvidence(req.params.evidenceId);
+    if (!evidence || evidence.taskInstanceId !== instance.id) {
+      return res.status(404).json({ message: "Evidence not found" });
+    }
+
+    const filePath = path.join(uploadsDir, evidence.filePath);
+    if (fs.existsSync(filePath)) {
+      fs.unlinkSync(filePath);
+    }
+
+    await storage.deleteEvidence(evidence.id);
+
+    await storage.createAuditEvent({
+      orgId: req.session.orgId!,
+      actorUserId: req.session.userId!,
+      type: "COMPLIANCE_EVIDENCE_DELETED",
+      metadata: { fileName: evidence.fileName },
+    });
+
+    res.json({ success: true });
+  });
+
+  app.get("/api/uploads/:filename", requireAuth, async (req, res) => {
+    const filename = path.basename(req.params.filename);
+    const filePath = path.join(uploadsDir, filename);
+    if (!filePath.startsWith(uploadsDir) || !fs.existsSync(filePath)) {
+      return res.status(404).json({ message: "File not found" });
+    }
+    res.sendFile(filePath);
   });
 
   return httpServer;

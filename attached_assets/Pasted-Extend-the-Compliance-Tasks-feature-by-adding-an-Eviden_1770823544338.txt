@@ -1,0 +1,109 @@
+Extend the “Compliance Tasks” feature by adding an Evidence Checklist system. Each task can require multiple specific evidence items (checklist entries). A task should not be markable as COMPLETED until all required checklist items are satisfied (either file uploaded and linked, or admin explicitly marks an item as “Not applicable” with justification).
+
+GOALS
+- Every ComplianceTaskTemplate can define a default evidence checklist (library standard).
+- Every ComplianceTaskInstance gets a checklist copied from the template at creation time.
+- Admins can add/edit/remove checklist items on a per-task basis (for custom needs).
+- Evidence uploads can be linked to a specific checklist item.
+- Completion gating: cannot set task to COMPLETED unless all required checklist items are satisfied.
+- Waiver gating: if task is WAIVED, checklist items can remain incomplete but must require a waiver justification note.
+
+DATA MODEL CHANGES (Prisma)
+Add:
+
+- ComplianceTaskChecklistItemTemplate (for templates)
+  fields:
+    id
+    taskTemplateId
+    label  // e.g., “Upload HIPAA Risk Analysis Report (PDF)”
+    description TEXT nullable
+    required BOOLEAN default true
+    sortOrder INT default 0
+    createdAt
+
+- ComplianceTaskChecklistItem (for task instances)
+  fields:
+    id
+    orgId
+    taskInstanceId
+    label
+    description TEXT nullable
+    required BOOLEAN default true
+    sortOrder INT default 0
+    status ENUM('PENDING','SATISFIED','NA') default 'PENDING'
+    naReason TEXT nullable   // required if status=NA
+    satisfiedAt DATETIME nullable
+    satisfiedByUserId nullable
+    createdAt
+    updatedAt
+
+Modify ComplianceTaskEvidence:
+- Add checklistItemId nullable (link an upload to a checklist item)
+  fields add:
+    checklistItemId nullable
+
+CONSTRAINTS / BUSINESS RULES
+1) When generating ComplianceTaskInstance rows from ComplianceTaskTemplate, also generate ComplianceTaskChecklistItem rows by copying checklist item templates.
+2) Completion gating:
+   - Block status change to COMPLETED if any required checklist item has status PENDING.
+   - Checklist item is SATISFIED when at least one evidence upload is linked to it OR admin manually marks it satisfied with a note (manual satisfy allowed but must record audit event).
+   - Checklist item can be NA only if the user provides a required NA reason.
+3) Evidence uploads:
+   - Allow uploading multiple files per task.
+   - On upload, require selecting a checklist item (unless the task has no checklist; then allow “General Evidence” with checklistItemId null).
+   - Display evidence grouped under checklist items.
+4) Auditing:
+   - Log checklist changes (created/edited/deleted), status changes (SATISFIED/NA), and evidence uploads/links in AuditEvent (or ComplianceTaskAuditEvent).
+   - Store metadata: taskInstanceId, checklistItemId, fileName, actorUserId, timestamp.
+
+UI CHANGES
+Update /app/tasks/[taskId] detail page:
+- New section: “Evidence Checklist”
+  - Shows checklist items in order with status chips (PENDING/SATISFIED/NA)
+  - Each item shows: label, description, required badge
+  - Actions (admin roles only):
+    - Mark as SATISFIED (requires note if no file upload)
+    - Mark as NA (requires NA reason)
+    - Edit item (label/description/required/sortOrder)
+    - Add new checklist item
+    - Delete checklist item (confirm + audit log)
+- Evidence Upload section updates:
+  - Upload modal: file picker + required dropdown to pick which checklist item it satisfies
+  - After upload, display file under that checklist item with download link
+  - Allow changing which checklist item a file is linked to (admin only) + audit log
+- Completion button behavior:
+  - Disabled with inline warning listing incomplete required checklist items
+  - Only enable “Mark Completed” when all required items are satisfied or NA (NA allowed only with reason)
+
+Update /app/tasks table view:
+- Add column: “Checklist” showing progress like “3/4” (satisfied/required)
+- Add filter “Evidence Missing” to quickly find tasks with incomplete required checklist items.
+
+SEED: ADD CHECKLIST ITEMS FOR KEY TEMPLATES
+Update seeded ComplianceTaskTemplate data to include default checklist item templates:
+- Annual HIPAA Security Risk Analysis (HIGH):
+  1) “Upload Risk Analysis Report (PDF)”
+  2) “Upload Risk Remediation Plan or Action List (PDF/DOC)”
+  3) “Upload Evidence of Review/Approval (signed memo or meeting notes)”
+- External Vulnerability Scan/Cybersecurity Assessment (HIGH):
+  1) “Upload Scan/Assessment Report”
+  2) “Upload Remediation Summary (what was fixed)”
+  3) “Upload Retest/Validation Evidence (if applicable)”
+- Exposure Control Plan Review (HIGH):
+  1) “Upload Updated Exposure Control Plan”
+  2) “Upload Sign-off/Attestation”
+- BAA Review (MEDIUM):
+  1) “Upload Current Vendor List”
+  2) “Upload Signed BAAs or Evidence of Review”
+- Incident Response Tabletop Exercise (MEDIUM):
+  1) “Upload Tabletop Scenario Notes”
+  2) “Upload After-Action Improvements List”
+
+Ensure the seed is idempotent by upserting checklist item templates based on (taskTemplateId + label).
+
+DELIVERABLES
+- Prisma migrations for new tables/fields/enums
+- Updated task generation logic to copy checklist item templates to instances
+- Updated task detail UI with checklist and evidence linking
+- Updated status change logic to enforce completion gating
+- Updated risk score explanation bullets to mention missing evidence as a risk driver (e.g., “HIPAA Risk Analysis overdue and missing required evidence uploads”)

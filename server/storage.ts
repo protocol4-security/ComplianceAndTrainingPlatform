@@ -3,6 +3,8 @@ import { db } from "./db";
 import {
   organizations, users, moduleTemplates, quizQuestions,
   assignments, quizAttempts, certificates, auditEvents, exportJobs, trackLabels,
+  complianceTaskTemplates, complianceTaskInstances, complianceChecklistItemTemplates,
+  complianceChecklistItems, complianceTaskEvidence,
   type Organization, type InsertOrganization,
   type User, type InsertUser,
   type ModuleTemplate, type InsertModuleTemplate,
@@ -13,6 +15,11 @@ import {
   type AuditEvent, type InsertAuditEvent,
   type ExportJob, type InsertExportJob,
   type TrackLabel, type InsertTrackLabel,
+  type ComplianceTaskTemplate, type InsertComplianceTaskTemplate,
+  type ComplianceTaskInstance, type InsertComplianceTaskInstance,
+  type ComplianceChecklistItemTemplate, type InsertComplianceChecklistItemTemplate,
+  type ComplianceChecklistItem, type InsertComplianceChecklistItem,
+  type ComplianceTaskEvidence, type InsertComplianceTaskEvidence,
 } from "@shared/schema";
 
 export interface IStorage {
@@ -67,6 +74,29 @@ export interface IStorage {
   getTrackLabelsByOrg(orgId: string): Promise<TrackLabel[]>;
   createTrackLabel(t: InsertTrackLabel): Promise<TrackLabel>;
   deleteTrackLabel(id: string): Promise<void>;
+
+  getAllComplianceTaskTemplates(): Promise<ComplianceTaskTemplate[]>;
+  getComplianceTaskTemplate(id: string): Promise<ComplianceTaskTemplate | undefined>;
+  createComplianceTaskTemplate(t: InsertComplianceTaskTemplate): Promise<ComplianceTaskTemplate>;
+
+  getComplianceTaskInstancesByOrg(orgId: string, year?: number): Promise<ComplianceTaskInstance[]>;
+  getComplianceTaskInstance(id: string): Promise<ComplianceTaskInstance | undefined>;
+  createComplianceTaskInstance(t: InsertComplianceTaskInstance): Promise<ComplianceTaskInstance>;
+  updateComplianceTaskInstance(id: string, data: Partial<InsertComplianceTaskInstance>): Promise<ComplianceTaskInstance>;
+
+  getChecklistItemTemplatesByTask(taskTemplateId: string): Promise<ComplianceChecklistItemTemplate[]>;
+  createChecklistItemTemplate(t: InsertComplianceChecklistItemTemplate): Promise<ComplianceChecklistItemTemplate>;
+
+  getChecklistItemsByInstance(taskInstanceId: string): Promise<ComplianceChecklistItem[]>;
+  getChecklistItem(id: string): Promise<ComplianceChecklistItem | undefined>;
+  createChecklistItem(t: InsertComplianceChecklistItem): Promise<ComplianceChecklistItem>;
+  updateChecklistItem(id: string, data: Partial<InsertComplianceChecklistItem>): Promise<ComplianceChecklistItem>;
+
+  getEvidenceByInstance(taskInstanceId: string): Promise<ComplianceTaskEvidence[]>;
+  getEvidenceByChecklistItem(checklistItemId: string): Promise<ComplianceTaskEvidence[]>;
+  createEvidence(e: InsertComplianceTaskEvidence): Promise<ComplianceTaskEvidence>;
+  getEvidence(id: string): Promise<ComplianceTaskEvidence | undefined>;
+  deleteEvidence(id: string): Promise<void>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -275,6 +305,110 @@ export class DatabaseStorage implements IStorage {
 
   async deleteTrackLabel(id: string): Promise<void> {
     await db.delete(trackLabels).where(eq(trackLabels.id, id));
+  }
+
+  async getAllComplianceTaskTemplates(): Promise<ComplianceTaskTemplate[]> {
+    return db.select().from(complianceTaskTemplates).orderBy(complianceTaskTemplates.sortOrder);
+  }
+
+  async getComplianceTaskTemplate(id: string): Promise<ComplianceTaskTemplate | undefined> {
+    const [result] = await db.select().from(complianceTaskTemplates).where(eq(complianceTaskTemplates.id, id));
+    return result;
+  }
+
+  async createComplianceTaskTemplate(t: InsertComplianceTaskTemplate): Promise<ComplianceTaskTemplate> {
+    const [result] = await db.insert(complianceTaskTemplates).values(t).returning();
+    return result;
+  }
+
+  async getComplianceTaskInstancesByOrg(orgId: string, year?: number): Promise<ComplianceTaskInstance[]> {
+    if (year) {
+      return db.select().from(complianceTaskInstances)
+        .where(and(eq(complianceTaskInstances.orgId, orgId), eq(complianceTaskInstances.year, year)))
+        .orderBy(complianceTaskInstances.createdAt);
+    }
+    return db.select().from(complianceTaskInstances)
+      .where(eq(complianceTaskInstances.orgId, orgId))
+      .orderBy(desc(complianceTaskInstances.year), complianceTaskInstances.createdAt);
+  }
+
+  async getComplianceTaskInstance(id: string): Promise<ComplianceTaskInstance | undefined> {
+    const [result] = await db.select().from(complianceTaskInstances).where(eq(complianceTaskInstances.id, id));
+    return result;
+  }
+
+  async createComplianceTaskInstance(t: InsertComplianceTaskInstance): Promise<ComplianceTaskInstance> {
+    const [result] = await db.insert(complianceTaskInstances).values(t).returning();
+    return result;
+  }
+
+  async updateComplianceTaskInstance(id: string, data: Partial<InsertComplianceTaskInstance>): Promise<ComplianceTaskInstance> {
+    const [result] = await db.update(complianceTaskInstances)
+      .set({ ...data, updatedAt: new Date() })
+      .where(eq(complianceTaskInstances.id, id))
+      .returning();
+    return result;
+  }
+
+  async getChecklistItemTemplatesByTask(taskTemplateId: string): Promise<ComplianceChecklistItemTemplate[]> {
+    return db.select().from(complianceChecklistItemTemplates)
+      .where(eq(complianceChecklistItemTemplates.taskTemplateId, taskTemplateId))
+      .orderBy(complianceChecklistItemTemplates.sortOrder);
+  }
+
+  async createChecklistItemTemplate(t: InsertComplianceChecklistItemTemplate): Promise<ComplianceChecklistItemTemplate> {
+    const [result] = await db.insert(complianceChecklistItemTemplates).values(t).returning();
+    return result;
+  }
+
+  async getChecklistItemsByInstance(taskInstanceId: string): Promise<ComplianceChecklistItem[]> {
+    return db.select().from(complianceChecklistItems)
+      .where(eq(complianceChecklistItems.taskInstanceId, taskInstanceId))
+      .orderBy(complianceChecklistItems.sortOrder);
+  }
+
+  async getChecklistItem(id: string): Promise<ComplianceChecklistItem | undefined> {
+    const [result] = await db.select().from(complianceChecklistItems).where(eq(complianceChecklistItems.id, id));
+    return result;
+  }
+
+  async createChecklistItem(t: InsertComplianceChecklistItem): Promise<ComplianceChecklistItem> {
+    const [result] = await db.insert(complianceChecklistItems).values(t).returning();
+    return result;
+  }
+
+  async updateChecklistItem(id: string, data: Partial<InsertComplianceChecklistItem>): Promise<ComplianceChecklistItem> {
+    const [result] = await db.update(complianceChecklistItems)
+      .set(data)
+      .where(eq(complianceChecklistItems.id, id))
+      .returning();
+    return result;
+  }
+
+  async getEvidenceByInstance(taskInstanceId: string): Promise<ComplianceTaskEvidence[]> {
+    return db.select().from(complianceTaskEvidence)
+      .where(eq(complianceTaskEvidence.taskInstanceId, taskInstanceId))
+      .orderBy(desc(complianceTaskEvidence.createdAt));
+  }
+
+  async getEvidenceByChecklistItem(checklistItemId: string): Promise<ComplianceTaskEvidence[]> {
+    return db.select().from(complianceTaskEvidence)
+      .where(eq(complianceTaskEvidence.checklistItemId, checklistItemId))
+      .orderBy(desc(complianceTaskEvidence.createdAt));
+  }
+
+  async createEvidence(e: InsertComplianceTaskEvidence): Promise<ComplianceTaskEvidence> {
+    const [result] = await db.insert(complianceTaskEvidence).values(e).returning();
+    return result;
+  }
+
+  async getEvidence(id: string): Promise<ComplianceTaskEvidence | undefined> {
+    const [result] = await db.select().from(complianceTaskEvidence).where(eq(complianceTaskEvidence.id, id));
+    return result;
+  }
+
+  async deleteEvidence(id: string): Promise<void> {
+    await db.delete(complianceTaskEvidence).where(eq(complianceTaskEvidence.id, id));
   }
 }
 

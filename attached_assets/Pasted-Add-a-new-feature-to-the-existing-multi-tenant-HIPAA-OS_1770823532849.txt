@@ -1,0 +1,165 @@
+Add a new feature to the existing multi-tenant HIPAA/OSHA compliance SaaS: a “Compliance Tasks” system that tracks non-training compliance activities required throughout the calendar year (e.g., HIPAA risk analysis, cybersecurity audit, OSHA hazard assessment, exposure control plan review). Completion of these tasks must affect the organization’s overall compliance status and risk score.
+
+STACK/CONSTRAINTS
+- Next.js App Router + TypeScript, Tailwind, shadcn/ui
+- Prisma + Postgres
+- Multi-tenant: every record scoped by orgId
+- RBAC: OWNER, OFFICE_ADMIN, COMPLIANCE_OFFICER can manage tasks; STAFF can view assigned tasks if allowed
+- Evidence uploads supported (PDF/images) using the existing file storage abstraction (local in dev)
+- All routes and server actions must enforce org scoping (no IDOR)
+
+FEATURE REQUIREMENTS
+
+1) DATA MODELS (Prisma)
+Create these models:
+
+- ComplianceTaskTemplate (global library templates; orgId = null)
+  fields:
+    id
+    framework ENUM('HIPAA','OSHA','SECURITY','OTHER')  // SECURITY for cyber audits
+    title
+    descriptionMarkdown
+    frequency ENUM('ONCE','ANNUAL','QUARTERLY','MONTHLY')
+    defaultDueMonth INT (1-12) nullable
+    defaultDueDay INT (1-31) nullable
+    weight INT  // risk score impact weight, 1-30
+    criticality ENUM('LOW','MEDIUM','HIGH')
+    evidenceRequired BOOLEAN default true
+    createdAt
+
+- ComplianceTaskInstance (per org per calendar year)
+  fields:
+    id
+    orgId
+    templateId nullable (null means custom task created by org)
+    framework ENUM('HIPAA','OSHA','SECURITY','OTHER')
+    title
+    descriptionMarkdown
+    calendarYear INT
+    dueDate DATE
+    status ENUM('NOT_STARTED','IN_PROGRESS','COMPLETED','OVERDUE','WAIVED')
+    assignedToUserId nullable
+    completedAt nullable
+    completedByUserId nullable
+    notes TEXT nullable
+    weight INT
+    criticality ENUM('LOW','MEDIUM','HIGH')
+    evidenceRequired BOOLEAN
+    createdAt
+    updatedAt
+
+- ComplianceTaskEvidence
+  fields:
+    id
+    orgId
+    taskInstanceId
+    fileName
+    filePath
+    mimeType
+    sizeBytes
+    uploadedByUserId
+    uploadedAt
+
+- ComplianceTaskAuditEvent (optional but preferred; can reuse existing AuditEvent if present)
+  Record create/update/status changes and evidence uploads with metadata.
+
+2) SEEDED “TASK LIBRARY” (GLOBAL TEMPLATES)
+Seed global ComplianceTaskTemplate records that are practical for small dental offices:
+
+HIPAA:
+- Annual HIPAA Security Risk Analysis (HIGH, weight 25, evidenceRequired true, default due Mar 31)
+- Annual HIPAA Policy Review & Updates (MEDIUM, weight 15, due Apr 30)
+- Business Associate Agreement (BAA) Review (MEDIUM, weight 12, due May 31)
+- Incident Response Tabletop Exercise (MEDIUM, weight 12, due Sep 30)
+- User Access Review (quarterly) (MEDIUM, weight 10)
+
+OSHA:
+- Bloodborne Pathogens Exposure Control Plan Review (HIGH, weight 20, due Jan 31)
+- OSHA Hazard Assessment (MEDIUM, weight 12, due Feb 28)
+- Sharps Injury Log Review (quarterly) (MEDIUM, weight 10)
+- Fire Extinguisher/Alarm Check (quarterly) (LOW, weight 6)
+- PPE Fit/Inventory Review (quarterly) (LOW, weight 6)
+
+SECURITY:
+- External Vulnerability Scan or Cybersecurity Assessment (HIGH, weight 20, due Jun 30)
+- Backup Restore Test (MEDIUM, weight 12, due Jul 31)
+- Phishing Simulation or Email Security Review (MEDIUM, weight 10, due Oct 31)
+
+OTHER:
+- Annual Emergency Contact & Evacuation Plan Review (LOW, weight 6, due Feb 15)
+
+Ensure seed is idempotent via upsert on (framework + title + frequency).
+
+3) AUTO-GENERATE YEARLY TASKS
+When an org is created OR when an admin visits the new Tasks page for a new calendar year:
+- Create ComplianceTaskInstance rows for the selected calendar year based on templates.
+- Due dates should be computed from defaultDueMonth/defaultDueDay using org’s calendar year (store calendarYear on the instance).
+- If frequency is QUARTERLY, create 4 instances with reasonable due dates (e.g., end of each quarter).
+- If ANNUAL, create 1 instance.
+
+Provide an “Initialize Tasks for Year” button if tasks don’t exist yet.
+
+4) UI PAGES
+Add navigation item: “Tasks” and route:
+
+- /app/tasks
+  Dashboard view:
+  - Filters: framework, status, assignedTo
+  - Tabs: All / HIPAA / OSHA / Security
+  - KPI cards: Overdue tasks count, Due in next 30 days, % completed this year
+  - Table: Title, Framework, Due Date, Status, Assigned To, Evidence, Weight/Criticality badge
+  - Button: “Create Custom Task”
+
+- /app/tasks/[taskId]
+  Detail page:
+  - Task description (markdown)
+  - Status updates (NOT_STARTED -> IN_PROGRESS -> COMPLETED)
+  - Evidence uploads (multiple files)
+  - Notes field
+  - Audit trail (show events for this task)
+  - “Waive task” (WAIVED) requires a required justification note and logs it
+
+- /app/tasks/templates (optional admin page)
+  - List global templates (read-only)
+  - Allow creating org-specific templates or just allow “custom tasks” per instance
+
+5) REMINDERS
+Extend existing reminders system:
+- Daily check for tasks due within 14 days and overdue tasks.
+- Notify assigned user and escalate to OFFICE_ADMIN/COMPLIANCE_OFFICER when overdue > 14 days.
+- In dev: log emails to console.
+
+6) RISK SCORE INTEGRATION
+Modify organization risk score algorithm to include tasks:
+
+- Define a “Task Risk Points” calculation:
+  For each task instance in current calendar year:
+    - If COMPLETED: 0 points
+    - If IN_PROGRESS and past due: add weight * 0.75
+    - If OVERDUE: add weight * 1.0
+    - If NOT_STARTED and due within next 30 days: add weight * 0.25
+    - If WAIVED: add weight * 0.2 (still some residual risk) OR 0 if justification exists (choose one and document)
+  Multiply points by criticality multiplier:
+    LOW=1.0, MEDIUM=1.25, HIGH=1.5
+
+- Combine with existing training risk:
+  TotalRiskPoints = TrainingRiskPoints + TaskRiskPoints
+  Convert to 0–100 score where higher is worse OR keep existing direction but be consistent.
+  Update dashboard explanation bullets to include top 3 drivers from tasks and training.
+
+- Compliance status:
+  NON_COMPLIANT if any HIGH criticality task is OVERDUE by > 30 days OR if > 20% tasks are OVERDUE
+  AT_RISK if any HIGH task is OVERDUE OR if > 10% tasks are overdue or due soon
+  COMPLIANT otherwise
+
+7) SECURITY / MULTI-TENANCY
+- Enforce orgId on all queries and mutations
+- Prevent users from accessing other org task IDs
+- Evidence file downloads must validate orgId access
+
+8) DELIVERABLES
+- Prisma schema migrations + seed updates
+- New pages and components with shadcn UI
+- Server actions/API routes for CRUD, upload, status changes
+- Updated dashboard risk score calculation and explanation
+- README updates explaining the tasks system and how the year initialization works
