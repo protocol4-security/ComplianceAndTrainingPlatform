@@ -166,6 +166,34 @@ export const emailService = {
     }
   },
 
+  async sendVerificationEmail(
+    toEmail: string,
+    userName: string,
+    token: string
+  ): Promise<void> {
+    try {
+      const verifyUrl = `${BASE_URL}/verify-email?token=${token}`;
+      await sgMail.send({
+        to: toEmail,
+        from: FROM_EMAIL,
+        subject: "Verify Your Protocol4 Account",
+        html: emailWrapper(
+          "Verify Your Email",
+          `${p(`Hi ${userName},`)}
+          ${p(`Thanks for signing up for Protocol4! Please verify your email address by clicking the button below:`)}
+          ${btn(verifyUrl, "Verify Email")}
+          ${p(`This link expires in 24 hours.`)}
+          ${p(`If you didn't create this account, you can safely ignore this email.`)}
+          ${p(`If the button doesn't work, copy and paste this link into your browser:`)}
+          <p style="margin:0 0 12px;color:#71717a;font-size:12px;word-break:break-all;">${verifyUrl}</p>`
+        ),
+      });
+    } catch (err) {
+      logSendGridError("Failed to send verification email", err);
+      throw new Error("Failed to send verification email. Please try again.");
+    }
+  },
+
   async sendOtpEmail(
     toEmail: string,
     userName: string,

@@ -153,6 +153,10 @@ export async function registerRoutes(
         return res.status(401).json({ message: "Invalid credentials" });
       }
 
+      if (!user.emailVerified) {
+        return res.status(403).json({ message: "Please verify your email before logging in. Check your inbox for a verification link.", emailNotVerified: true, email: user.email });
+      }
+
       const org = await storage.getOrganization(user.orgId);
       const isPlatform = user.platformRole === "PLATFORM_ADMIN";
 
@@ -221,6 +225,7 @@ export async function registerRoutes(
         role: "OWNER",
         passwordHash,
         isActive: true,
+        emailVerified: false,
         hireDate: new Date(),
       });
 
@@ -231,17 +236,16 @@ export async function registerRoutes(
         metadata: { orgName },
       });
 
-      req.session.userId = user.id;
-      req.session.orgId = org.id;
-      req.session.sessionVersion = org.sessionVersion;
-      req.session.isPlatformAdmin = false;
-
-      await new Promise<void>((resolve, reject) => {
-        req.session.save((err) => (err ? reject(err) : resolve()));
+      const rawToken = crypto.randomBytes(32).toString("hex");
+      const tokenHash = crypto.createHash("sha256").update(rawToken).digest("hex");
+      await storage.createVerificationToken({
+        userId: user.id,
+        tokenHash,
+        expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
       });
+      await emailService.sendVerificationEmail(email, name, rawToken);
 
-      const { passwordHash: _, ...safeUser } = user;
-      res.json({ ...safeUser, orgName: org.name });
+      res.json({ requiresVerification: true, email });
     } catch (err: any) {
       res.status(400).json({ message: err.message || "Invalid request" });
     }
@@ -320,6 +324,72 @@ export async function registerRoutes(
 
       await twilioService.sendEmailOTP(user.email);
       res.json({ ok: true });
+    } catch (err: any) {
+      res.status(400).json({ message: err.message || "Invalid request" });
+    }
+  });
+
+  app.post("/api/auth/verify-email", async (req, res) => {
+    try {
+      const { token } = z.object({ token: z.string() }).parse(req.body);
+      const tokenHash = crypto.createHash("sha256").update(token).digest("hex");
+      const verifyToken = await storage.getVerificationTokenByHash(tokenHash);
+
+      if (!verifyToken || verifyToken.usedAt || verifyToken.expiresAt < new Date()) {
+        return res.status(400).json({ message: "Invalid or expired verification link" });
+      }
+
+      await storage.updateUser(verifyToken.userId, { emailVerified: true } as any);
+      await storage.markVerificationTokenUsed(verifyToken.id);
+      await storage.deleteVerificationTokensByUser(verifyToken.userId);
+
+      const user = await storage.getUser(verifyToken.userId);
+      if (user) {
+        const org = await storage.getOrganization(user.orgId);
+        const isPlatform = user.platformRole === "PLATFORM_ADMIN";
+        if (!isPlatform && org) {
+          if (org.status === "SUSPENDED") {
+            return res.status(403).json({ message: "This organization is suspended. Contact support." });
+          }
+          if (org.status === "CLOSED") {
+            return res.status(403).json({ message: "This organization has been closed." });
+          }
+        }
+        req.session.userId = user.id;
+        req.session.orgId = user.orgId;
+        req.session.sessionVersion = org?.sessionVersion ?? 1;
+        req.session.isPlatformAdmin = isPlatform;
+        await new Promise<void>((resolve, reject) => {
+          req.session.save((err) => (err ? reject(err) : resolve()));
+        });
+        const { passwordHash, ...safeUser } = user;
+        return res.json({ ...safeUser, emailVerified: true, orgName: org?.name });
+      }
+
+      res.json({ ok: true });
+    } catch (err: any) {
+      res.status(400).json({ message: err.message || "Invalid request" });
+    }
+  });
+
+  app.post("/api/auth/resend-verification", async (req, res) => {
+    try {
+      const { email } = z.object({ email: z.string().email() }).parse(req.body);
+      const user = await storage.getUserByEmail(email);
+
+      if (user && !user.emailVerified) {
+        await storage.deleteVerificationTokensByUser(user.id);
+        const rawToken = crypto.randomBytes(32).toString("hex");
+        const tokenHash = crypto.createHash("sha256").update(rawToken).digest("hex");
+        await storage.createVerificationToken({
+          userId: user.id,
+          tokenHash,
+          expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
+        });
+        await emailService.sendVerificationEmail(user.email, user.name, rawToken);
+      }
+
+      res.json({ ok: true, message: "If the email exists, a new verification link has been sent" });
     } catch (err: any) {
       res.status(400).json({ message: err.message || "Invalid request" });
     }

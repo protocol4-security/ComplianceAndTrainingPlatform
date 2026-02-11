@@ -50,8 +50,18 @@ export const users = pgTable("users", {
   twoFactorEnabled: boolean("two_factor_enabled").notNull().default(false),
   twoFactorChannel: text("two_factor_channel").notNull().default("EMAIL"),
   inviteStatus: text("invite_status").notNull().default("ACTIVE"),
+  emailVerified: boolean("email_verified").notNull().default(false),
   invitedAt: timestamp("invited_at"),
   invitedByUserId: varchar("invited_by_user_id"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const verificationTokens = pgTable("verification_tokens", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  userId: varchar("user_id").notNull().references(() => users.id),
+  tokenHash: text("token_hash").notNull(),
+  expiresAt: timestamp("expires_at").notNull(),
+  usedAt: timestamp("used_at"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 
@@ -280,6 +290,7 @@ export const insertInviteTokenSchema = createInsertSchema(inviteTokens).omit({ i
 export const insertPasswordResetTokenSchema = createInsertSchema(passwordResetTokens).omit({ id: true, createdAt: true });
 export const insertPendingLoginSchema = createInsertSchema(pendingLogins).omit({ id: true, createdAt: true });
 export const insertEmailJobSchema = createInsertSchema(emailJobs).omit({ id: true, createdAt: true });
+export const insertVerificationTokenSchema = createInsertSchema(verificationTokens).omit({ id: true, createdAt: true });
 
 export type Organization = typeof organizations.$inferSelect;
 export type InsertOrganization = z.infer<typeof insertOrganizationSchema>;
@@ -323,6 +334,8 @@ export type PendingLogin = typeof pendingLogins.$inferSelect;
 export type InsertPendingLogin = z.infer<typeof insertPendingLoginSchema>;
 export type EmailJob = typeof emailJobs.$inferSelect;
 export type InsertEmailJob = z.infer<typeof insertEmailJobSchema>;
+export type VerificationToken = typeof verificationTokens.$inferSelect;
+export type InsertVerificationToken = z.infer<typeof insertVerificationTokenSchema>;
 
 export const loginSchema = z.object({
   email: z.string().email("Valid email required"),

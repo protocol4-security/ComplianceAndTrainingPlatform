@@ -5,7 +5,7 @@ import {
   assignments, quizAttempts, certificates, auditEvents, exportJobs, trackLabels,
   complianceTaskTemplates, complianceTaskInstances, complianceChecklistItemTemplates,
   complianceChecklistItems, complianceTaskEvidence, customJobFunctions, deletionRequests,
-  inviteTokens, passwordResetTokens, pendingLogins, emailJobs,
+  inviteTokens, passwordResetTokens, pendingLogins, emailJobs, verificationTokens,
   type Organization, type InsertOrganization,
   type User, type InsertUser,
   type ModuleTemplate, type InsertModuleTemplate,
@@ -27,6 +27,7 @@ import {
   type PasswordResetToken, type InsertPasswordResetToken,
   type PendingLogin, type InsertPendingLogin,
   type EmailJob, type InsertEmailJob,
+  type VerificationToken, type InsertVerificationToken,
 } from "@shared/schema";
 
 export interface IStorage {
@@ -136,6 +137,11 @@ export interface IStorage {
   createEmailJob(data: InsertEmailJob): Promise<EmailJob>;
   getEmailJobsByOrg(orgId: string): Promise<EmailJob[]>;
   updateEmailJob(id: string, data: Partial<InsertEmailJob>): Promise<EmailJob>;
+
+  createVerificationToken(data: InsertVerificationToken): Promise<VerificationToken>;
+  getVerificationTokenByHash(tokenHash: string): Promise<VerificationToken | undefined>;
+  markVerificationTokenUsed(id: string): Promise<void>;
+  deleteVerificationTokensByUser(userId: string): Promise<void>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -581,6 +587,24 @@ export class DatabaseStorage implements IStorage {
   async updateEmailJob(id: string, data: Partial<InsertEmailJob>): Promise<EmailJob> {
     const [result] = await db.update(emailJobs).set(data).where(eq(emailJobs.id, id)).returning();
     return result;
+  }
+
+  async createVerificationToken(data: InsertVerificationToken): Promise<VerificationToken> {
+    const [result] = await db.insert(verificationTokens).values(data).returning();
+    return result;
+  }
+
+  async getVerificationTokenByHash(tokenHash: string): Promise<VerificationToken | undefined> {
+    const [result] = await db.select().from(verificationTokens).where(eq(verificationTokens.tokenHash, tokenHash));
+    return result;
+  }
+
+  async markVerificationTokenUsed(id: string): Promise<void> {
+    await db.update(verificationTokens).set({ usedAt: new Date() }).where(eq(verificationTokens.id, id));
+  }
+
+  async deleteVerificationTokensByUser(userId: string): Promise<void> {
+    await db.delete(verificationTokens).where(eq(verificationTokens.userId, userId));
   }
 }
 

@@ -39,6 +39,7 @@ import ResetPasswordPage from "@/pages/reset-password";
 import AcceptInvitePage from "@/pages/accept-invite";
 import Verify2FAPage from "@/pages/verify-2fa";
 import ForceChangePasswordPage from "@/pages/force-change-password";
+import VerifyEmailPage from "@/pages/verify-email";
 import NotFound from "@/pages/not-found";
 
 function LoadingSkeleton() {
@@ -120,6 +121,7 @@ function Router() {
       <Route path="/accept-invite" component={AcceptInvitePage} />
       <Route path="/verify-2fa" component={Verify2FAPage} />
       <Route path="/force-change-password" component={ForceChangePasswordPage} />
+      <Route path="/verify-email" component={VerifyEmailPage} />
       <Route path="/app">{() => <ProtectedRoute component={DashboardPage} />}</Route>
       <Route path="/app/org">{() => <ProtectedRoute component={OrgProfilePage} />}</Route>
       <Route path="/app/staff">{() => <ProtectedRoute component={StaffPage} />}</Route>

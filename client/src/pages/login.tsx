@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
-import { ArrowLeft, Loader2 } from "lucide-react";
+import { ArrowLeft, Loader2, Mail } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest } from "@/lib/queryClient";
 import logoImg from "@assets/Transparent_Logo_1770822581443.png";
@@ -22,6 +22,8 @@ export default function LoginPage() {
   const [, setLocation] = useLocation();
   const { toast } = useToast();
   const [loading, setLoading] = useState(false);
+  const [unverifiedEmail, setUnverifiedEmail] = useState<string | null>(null);
+  const [resending, setResending] = useState(false);
   const queryClient = useQueryClient();
 
   const form = useForm<LoginForm>({
@@ -35,8 +37,22 @@ export default function LoginPage() {
     }
   }, [user, authLoading, setLocation]);
 
+  const handleResendVerification = async () => {
+    if (!unverifiedEmail) return;
+    setResending(true);
+    try {
+      await apiRequest("POST", "/api/auth/resend-verification", { email: unverifiedEmail });
+      toast({ title: "Verification email sent", description: "Check your inbox for a new verification link." });
+    } catch {
+      toast({ variant: "destructive", title: "Failed to resend verification email" });
+    } finally {
+      setResending(false);
+    }
+  };
+
   const onSubmit = async (data: LoginForm) => {
     setLoading(true);
+    setUnverifiedEmail(null);
     try {
       const res = await apiRequest("POST", "/api/auth/login", data);
       const result = await res.json();
@@ -50,7 +66,11 @@ export default function LoginPage() {
       }
       queryClient.setQueryData(["/api/auth/me"], result);
     } catch (err: any) {
-      toast({ variant: "destructive", title: "Login failed", description: err.message || "Invalid credentials" });
+      if (err.message?.includes("verify your email")) {
+        setUnverifiedEmail(data.email);
+      } else {
+        toast({ variant: "destructive", title: "Login failed", description: err.message || "Invalid credentials" });
+      }
     } finally {
       setLoading(false);
     }
@@ -90,6 +110,29 @@ export default function LoginPage() {
             </p>
           </CardHeader>
           <CardContent>
+            {unverifiedEmail && (
+              <div className="mb-4 rounded-md border border-primary/20 bg-primary/5 p-4" data-testid="banner-email-not-verified">
+                <div className="flex items-start gap-3">
+                  <Mail className="h-5 w-5 text-primary mt-0.5 shrink-0" />
+                  <div className="space-y-2">
+                    <p className="text-sm font-medium">Email not verified</p>
+                    <p className="text-sm text-muted-foreground">
+                      Please check your inbox at <strong>{unverifiedEmail}</strong> and click the verification link.
+                    </p>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={handleResendVerification}
+                      disabled={resending}
+                      data-testid="button-resend-verification"
+                    >
+                      {resending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                      Resend Verification Email
+                    </Button>
+                  </div>
+                </div>
+              </div>
+            )}
             <Form {...form}>
               <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
                 <FormField
