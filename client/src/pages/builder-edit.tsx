@@ -344,7 +344,7 @@ export default function BuilderEditPage() {
           {editingContent && (
             <Card>
               <CardHeader className="pb-2">
-                <h3 className="font-semibold">Edit Content (HTML)</h3>
+                <h3 className="font-semibold">Edit Content (Markdown)</h3>
               </CardHeader>
               <CardContent className="space-y-4">
                 <Textarea
