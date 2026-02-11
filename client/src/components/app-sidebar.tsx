@@ -17,6 +17,7 @@ import {
   Award,
   ClipboardList,
 } from "lucide-react";
+import logoImg from "@assets/Transparent_Logo_1770822581443.png";
 import {
   Sidebar,
   SidebarContent,
@@ -87,12 +88,10 @@ export function AppSidebar() {
       <SidebarHeader className="p-4">
         <Link href="/app" data-testid="link-logo">
           <div className="flex items-center gap-2">
-            <div className="flex h-8 w-8 items-center justify-center rounded-md bg-primary">
-              <Shield className="h-4 w-4 text-primary-foreground" />
-            </div>
+            <img src={logoImg} alt="Protocol4" className="h-8 w-8 object-contain" />
             <div className="flex flex-col">
               <span className="text-sm font-semibold leading-tight">Protocol4</span>
-              <span className="text-xs text-muted-foreground leading-tight">Compliance</span>
+              <span className="text-xs text-sidebar-foreground/60 leading-tight">Compliance</span>
             </div>
           </div>
         </Link>

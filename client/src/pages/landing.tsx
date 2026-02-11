@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { useTheme } from "@/lib/theme";
 import { useAuth } from "@/lib/auth";
+import logoImg from "@assets/Transparent_Logo_1770822581443.png";
 
 const features = [
   {
@@ -67,9 +68,7 @@ export default function LandingPage() {
       <header className="sticky top-0 z-50 border-b bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60">
         <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-4 px-4">
           <div className="flex items-center gap-2">
-            <div className="flex h-8 w-8 items-center justify-center rounded-md bg-primary">
-              <Shield className="h-4 w-4 text-primary-foreground" />
-            </div>
+            <img src={logoImg} alt="Protocol4" className="h-8 w-8 object-contain" />
             <span className="font-semibold">Protocol4</span>
           </div>
           <div className="flex items-center gap-2">
@@ -193,7 +192,7 @@ export default function LandingPage() {
       <footer className="border-t py-8">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-4">
           <div className="flex items-center gap-2">
-            <Shield className="h-4 w-4 text-primary" />
+            <img src={logoImg} alt="Protocol4" className="h-5 w-5 object-contain" />
             <span className="text-sm font-medium">Protocol4 Compliance</span>
           </div>
           <p className="text-xs text-muted-foreground">

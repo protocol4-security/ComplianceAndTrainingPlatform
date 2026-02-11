@@ -9,8 +9,9 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
-import { Shield, ArrowLeft, Loader2 } from "lucide-react";
+import { ArrowLeft, Loader2 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
+import logoImg from "@assets/Transparent_Logo_1770822581443.png";
 
 type LoginForm = z.infer<typeof loginSchema>;
 
@@ -65,9 +66,7 @@ export default function LoginPage() {
               Back to Home
             </Button>
           </Link>
-          <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-md bg-primary">
-            <Shield className="h-6 w-6 text-primary-foreground" />
-          </div>
+          <img src={logoImg} alt="Protocol4" className="mx-auto mb-4 h-14 w-14 object-contain" />
           <h1 className="text-2xl font-bold" data-testid="text-login-title">Welcome Back</h1>
           <p className="text-sm text-muted-foreground">Sign in to your Protocol4 account</p>
         </div>
