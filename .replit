@@ -37,3 +37,9 @@ author = "agent"
 task = "shell.exec"
 args = "npm run dev"
 waitForPort = 5000
+
+[userenv]
+
+[userenv.shared]
+SENDGRID_FROM_EMAIL = "noreply@protocol4.io"
+APP_BASE_URL = "https://protocol4-compliance.replit.app"

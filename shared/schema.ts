@@ -29,6 +29,8 @@ export const organizations = pgTable("organizations", {
   sessionVersion: integer("session_version").notNull().default(1),
   suspendedAt: timestamp("suspended_at"),
   closedAt: timestamp("closed_at"),
+  require2FA: boolean("require_2fa").notNull().default(false),
+  inviteExpiryDays: integer("invite_expiry_days").notNull().default(7),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 
@@ -44,6 +46,12 @@ export const users = pgTable("users", {
   terminationDate: timestamp("termination_date"),
   isActive: boolean("is_active").default(true).notNull(),
   passwordHash: text("password_hash").notNull(),
+  mustChangePassword: boolean("must_change_password").notNull().default(false),
+  twoFactorEnabled: boolean("two_factor_enabled").notNull().default(false),
+  twoFactorChannel: text("two_factor_channel").notNull().default("EMAIL"),
+  inviteStatus: text("invite_status").notNull().default("ACTIVE"),
+  invitedAt: timestamp("invited_at"),
+  invitedByUserId: varchar("invited_by_user_id"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 
@@ -207,6 +215,49 @@ export const deletionRequests = pgTable("deletion_requests", {
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });
 
+export const inviteTokens = pgTable("invite_tokens", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  orgId: varchar("org_id").notNull().references(() => organizations.id),
+  userId: varchar("user_id").notNull().references(() => users.id),
+  tokenHash: text("token_hash").notNull(),
+  expiresAt: timestamp("expires_at").notNull(),
+  usedAt: timestamp("used_at"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const passwordResetTokens = pgTable("password_reset_tokens", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  orgId: varchar("org_id").notNull().references(() => organizations.id),
+  userId: varchar("user_id").notNull().references(() => users.id),
+  tokenHash: text("token_hash").notNull(),
+  expiresAt: timestamp("expires_at").notNull(),
+  usedAt: timestamp("used_at"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const pendingLogins = pgTable("pending_logins", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  orgId: varchar("org_id").notNull().references(() => organizations.id),
+  userId: varchar("user_id").notNull().references(() => users.id),
+  attempts: integer("attempts").notNull().default(0),
+  otpSendCount: integer("otp_send_count").notNull().default(1),
+  expiresAt: timestamp("expires_at").notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const emailJobs = pgTable("email_jobs", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  orgId: varchar("org_id").notNull().references(() => organizations.id),
+  type: text("type").notNull(),
+  toEmail: text("to_email").notNull(),
+  payloadJson: json("payload_json").$type<Record<string, any>>().notNull(),
+  status: text("status").notNull().default("PENDING"),
+  attempts: integer("attempts").notNull().default(0),
+  lastError: text("last_error"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  sentAt: timestamp("sent_at"),
+});
+
 export const insertCustomJobFunctionSchema = createInsertSchema(customJobFunctions).omit({ id: true, createdAt: true });
 
 export const insertOrganizationSchema = createInsertSchema(organizations).omit({ id: true, createdAt: true });
@@ -225,6 +276,10 @@ export const insertComplianceChecklistItemTemplateSchema = createInsertSchema(co
 export const insertComplianceChecklistItemSchema = createInsertSchema(complianceChecklistItems).omit({ id: true });
 export const insertComplianceTaskEvidenceSchema = createInsertSchema(complianceTaskEvidence).omit({ id: true, createdAt: true });
 export const insertDeletionRequestSchema = createInsertSchema(deletionRequests).omit({ id: true, createdAt: true, updatedAt: true });
+export const insertInviteTokenSchema = createInsertSchema(inviteTokens).omit({ id: true, createdAt: true });
+export const insertPasswordResetTokenSchema = createInsertSchema(passwordResetTokens).omit({ id: true, createdAt: true });
+export const insertPendingLoginSchema = createInsertSchema(pendingLogins).omit({ id: true, createdAt: true });
+export const insertEmailJobSchema = createInsertSchema(emailJobs).omit({ id: true, createdAt: true });
 
 export type Organization = typeof organizations.$inferSelect;
 export type InsertOrganization = z.infer<typeof insertOrganizationSchema>;
@@ -260,6 +315,14 @@ export type CustomJobFunction = typeof customJobFunctions.$inferSelect;
 export type InsertCustomJobFunction = z.infer<typeof insertCustomJobFunctionSchema>;
 export type DeletionRequest = typeof deletionRequests.$inferSelect;
 export type InsertDeletionRequest = z.infer<typeof insertDeletionRequestSchema>;
+export type InviteToken = typeof inviteTokens.$inferSelect;
+export type InsertInviteToken = z.infer<typeof insertInviteTokenSchema>;
+export type PasswordResetToken = typeof passwordResetTokens.$inferSelect;
+export type InsertPasswordResetToken = z.infer<typeof insertPasswordResetTokenSchema>;
+export type PendingLogin = typeof pendingLogins.$inferSelect;
+export type InsertPendingLogin = z.infer<typeof insertPendingLoginSchema>;
+export type EmailJob = typeof emailJobs.$inferSelect;
+export type InsertEmailJob = z.infer<typeof insertEmailJobSchema>;
 
 export const loginSchema = z.object({
   email: z.string().email("Valid email required"),
@@ -278,7 +341,7 @@ export const inviteStaffSchema = z.object({
   email: z.string().email("Valid email required"),
   role: z.enum(["OFFICE_ADMIN", "COMPLIANCE_OFFICER", "STAFF"]),
   jobFunction: z.string().min(1, "Job function required"),
-  password: z.string().min(6, "Password must be at least 6 characters"),
+  provisioningMode: z.enum(["INVITE_LINK", "TEMP_PASSWORD"]).default("INVITE_LINK"),
 });
 
 export const assignTrainingSchema = z.object({
@@ -309,7 +372,6 @@ export const bulkUploadStaffSchema = z.object({
   name: z.string().min(1, "Name required"),
   email: z.string().email("Valid email required"),
   jobFunction: z.string().optional(),
-  password: z.string().min(6).optional(),
 });
 
 export const createJobFunctionSchema = z.object({
@@ -323,6 +385,25 @@ export const changePasswordSchema = z.object({
 
 export const resetPasswordSchema = z.object({
   newPassword: z.string().min(6, "Password must be at least 6 characters"),
+});
+
+export const forgotPasswordSchema = z.object({
+  email: z.string().email("Valid email required"),
+});
+
+export const resetPasswordWithTokenSchema = z.object({
+  token: z.string().min(1, "Token required"),
+  newPassword: z.string().min(6, "Password must be at least 6 characters"),
+});
+
+export const acceptInviteSchema = z.object({
+  token: z.string().min(1, "Token required"),
+  password: z.string().min(6, "Password must be at least 6 characters"),
+});
+
+export const verifyOtpSchema = z.object({
+  pendingLoginId: z.string().min(1),
+  code: z.string().min(4, "Code required"),
 });
 
 export const createCustomModuleSchema = z.object({
@@ -370,4 +451,8 @@ export const suspendTenantSchema = z.object({
 
 export const deletionRequestSchema = z.object({
   reason: z.string().optional(),
+});
+
+export const forceChangePasswordSchema = z.object({
+  newPassword: z.string().min(6, "Password must be at least 6 characters"),
 });
