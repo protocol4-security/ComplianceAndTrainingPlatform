@@ -155,3 +155,21 @@ Protocol4 Compliance is a multi-tenant SaaS web app for dental offices providing
   - Platform admin credentials: platform@protocol4.com / platform123
   - Owner close account UI in Settings page with confirmation dialog
   - Audit events: ORGANIZATION_SUSPENDED, ORGANIZATION_UNSUSPENDED, ORGANIZATION_CLOSED, DELETION_REQUESTED
+- Added Email-Based Authentication System:
+  - SendGrid email service (server/services/email.ts) with 7 notification templates
+  - Twilio Verify service (server/services/twilio.ts) for email OTP with graceful degradation
+  - Password reset flow: forgot-password → email with reset link → reset-password page
+  - Invite flow with two provisioning modes:
+    - INVITE_LINK: sends email with accept link, user sets own password
+    - TEMP_PASSWORD: sets temporary password, user forced to change on first login
+  - Two-factor authentication via email OTP (Twilio Verify)
+  - New tables: invite_tokens, password_reset_tokens, pending_logins, email_jobs
+  - New user fields: mustChangePassword, twoFactorEnabled, inviteStatus
+  - New org fields: require2FA, inviteExpiryDays
+  - New pages: /forgot-password, /reset-password, /accept-invite, /verify-2fa, /force-change-password
+  - Settings page: 2FA toggle for users, org security settings (require 2FA, invite expiry) for admins
+  - Staff page: provisioning mode selector in add staff and bulk upload dialogs
+  - Login page: forgot password link, handles 2FA and must-change-password redirects
+  - Training notification emails on assignment creation and quiz completion
+  - API routes: forgot-password, reset-password, accept-invite, verify-otp, resend-otp, force-change-password, 2fa toggle, org security
+  - Email sender: noreply@protocol4.io, links use APP_BASE_URL env var

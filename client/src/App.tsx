@@ -34,6 +34,11 @@ import TaskDetailPage from "@/pages/task-detail";
 import AdminDashboardPage from "@/pages/admin-dashboard";
 import AdminTenantsPage from "@/pages/admin-tenants";
 import AdminTenantDetailPage from "@/pages/admin-tenant-detail";
+import ForgotPasswordPage from "@/pages/forgot-password";
+import ResetPasswordPage from "@/pages/reset-password";
+import AcceptInvitePage from "@/pages/accept-invite";
+import Verify2FAPage from "@/pages/verify-2fa";
+import ForceChangePasswordPage from "@/pages/force-change-password";
 import NotFound from "@/pages/not-found";
 
 function LoadingSkeleton() {
@@ -110,6 +115,11 @@ function Router() {
       <Route path="/" component={LandingPage} />
       <Route path="/login" component={LoginPage} />
       <Route path="/signup" component={SignupPage} />
+      <Route path="/forgot-password" component={ForgotPasswordPage} />
+      <Route path="/reset-password" component={ResetPasswordPage} />
+      <Route path="/accept-invite" component={AcceptInvitePage} />
+      <Route path="/verify-2fa" component={Verify2FAPage} />
+      <Route path="/force-change-password" component={ForceChangePasswordPage} />
       <Route path="/app">{() => <ProtectedRoute component={DashboardPage} />}</Route>
       <Route path="/app/org">{() => <ProtectedRoute component={OrgProfilePage} />}</Route>
       <Route path="/app/staff">{() => <ProtectedRoute component={StaffPage} />}</Route>

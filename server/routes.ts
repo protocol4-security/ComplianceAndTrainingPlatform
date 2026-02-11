@@ -2,12 +2,15 @@ import type { Express, Request, Response, NextFunction } from "express";
 import { createServer, type Server } from "http";
 import session from "express-session";
 import bcrypt from "bcryptjs";
+import crypto from "crypto";
 import multer from "multer";
 import path from "path";
 import fs from "fs";
 import { storage } from "./storage";
 import { seedDatabase, ensureYearlyTaskInstances } from "./seed";
-import { loginSchema, signupSchema, inviteStaffSchema, assignTrainingSchema, assignTrackSchema, assignByRoleSchema, assignTrackByRoleSchema, changePasswordSchema, resetPasswordSchema, createCustomModuleSchema, updateCustomModuleSchema, createQuizQuestionSchema, updateQuizQuestionSchema, createTrackLabelSchema, createJobFunctionSchema, bulkUploadStaffSchema, closeOrgSchema, suspendTenantSchema, deletionRequestSchema, BUILT_IN_JOB_FUNCTIONS } from "@shared/schema";
+import { emailService } from "./services/email";
+import { twilioService } from "./services/twilio";
+import { loginSchema, signupSchema, inviteStaffSchema, assignTrainingSchema, assignTrackSchema, assignByRoleSchema, assignTrackByRoleSchema, changePasswordSchema, resetPasswordSchema, forgotPasswordSchema, resetPasswordWithTokenSchema, acceptInviteSchema, verifyOtpSchema, forceChangePasswordSchema, createCustomModuleSchema, updateCustomModuleSchema, createQuizQuestionSchema, updateQuizQuestionSchema, createTrackLabelSchema, createJobFunctionSchema, bulkUploadStaffSchema, closeOrgSchema, suspendTenantSchema, deletionRequestSchema, BUILT_IN_JOB_FUNCTIONS } from "@shared/schema";
 import { z } from "zod";
 import connectPgSimple from "connect-pg-simple";
 import { pool } from "./db";
@@ -135,7 +138,7 @@ export async function registerRoutes(
     }
 
     const { passwordHash, ...safeUser } = user;
-    res.json({ ...safeUser, orgName: org?.name, orgStatus: org?.status });
+    res.json({ ...safeUser, orgName: org?.name, orgStatus: org?.status, require2FA: org?.require2FA ?? false });
   });
 
   app.post("/api/auth/login", async (req, res) => {
@@ -160,6 +163,23 @@ export async function registerRoutes(
         if (org.status === "CLOSED") {
           return res.status(403).json({ message: "This organization has been closed." });
         }
+      }
+
+      if (user.mustChangePassword) {
+        return res.json({ mustChangePassword: true, userId: user.id });
+      }
+
+      if (user.twoFactorEnabled || (org && org.require2FA)) {
+        const expiresAt = new Date(Date.now() + 10 * 60 * 1000);
+        const pendingLogin = await storage.createPendingLogin({
+          orgId: user.orgId,
+          userId: user.id,
+          expiresAt,
+          attempts: 0,
+          otpSendCount: 1,
+        });
+        await twilioService.sendEmailOTP(user.email);
+        return res.json({ requires2FA: true, pendingLoginId: pendingLogin.id });
       }
 
       req.session.userId = user.id;
@@ -233,6 +253,226 @@ export async function registerRoutes(
     });
   });
 
+  app.post("/api/auth/verify-otp", async (req, res) => {
+    try {
+      const { pendingLoginId, code } = verifyOtpSchema.parse(req.body);
+      const pendingLogin = await storage.getPendingLogin(pendingLoginId);
+      if (!pendingLogin || pendingLogin.expiresAt < new Date()) {
+        return res.status(400).json({ message: "Verification expired. Please log in again." });
+      }
+      if (pendingLogin.attempts >= 5) {
+        await storage.deletePendingLogin(pendingLoginId);
+        return res.status(400).json({ message: "Too many attempts. Please log in again." });
+      }
+      await storage.updatePendingLogin(pendingLoginId, { attempts: pendingLogin.attempts + 1 });
+
+      const user = await storage.getUser(pendingLogin.userId);
+      if (!user) return res.status(400).json({ message: "User not found" });
+
+      const result = await twilioService.verifyEmailOTP(user.email, code);
+      if (!result.valid) {
+        return res.status(400).json({ message: "Invalid code" });
+      }
+
+      await storage.deletePendingLogin(pendingLoginId);
+
+      const org = await storage.getOrganization(user.orgId);
+      req.session.userId = user.id;
+      req.session.orgId = user.orgId;
+      req.session.sessionVersion = org?.sessionVersion ?? 1;
+      req.session.isPlatformAdmin = user.platformRole === "PLATFORM_ADMIN";
+
+      await new Promise<void>((resolve, reject) => {
+        req.session.save((err) => (err ? reject(err) : resolve()));
+      });
+
+      await storage.createAuditEvent({
+        orgId: user.orgId,
+        actorUserId: user.id,
+        type: "USER_LOGIN",
+        metadata: { email: user.email, method: "2FA" },
+      });
+
+      const { passwordHash, ...safeUser } = user;
+      res.json({ ...safeUser, orgName: org?.name });
+    } catch (err: any) {
+      res.status(400).json({ message: err.message || "Invalid request" });
+    }
+  });
+
+  app.post("/api/auth/resend-otp", async (req, res) => {
+    try {
+      const { pendingLoginId } = req.body;
+      if (!pendingLoginId) return res.status(400).json({ message: "pendingLoginId required" });
+
+      const pendingLogin = await storage.getPendingLogin(pendingLoginId);
+      if (!pendingLogin || pendingLogin.expiresAt < new Date()) {
+        return res.status(400).json({ message: "Verification expired. Please log in again." });
+      }
+      if (pendingLogin.otpSendCount >= 5) {
+        return res.status(400).json({ message: "Maximum resend attempts reached." });
+      }
+
+      await storage.updatePendingLogin(pendingLoginId, { otpSendCount: pendingLogin.otpSendCount + 1 });
+
+      const user = await storage.getUser(pendingLogin.userId);
+      if (!user) return res.status(400).json({ message: "User not found" });
+
+      await twilioService.sendEmailOTP(user.email);
+      res.json({ ok: true });
+    } catch (err: any) {
+      res.status(400).json({ message: err.message || "Invalid request" });
+    }
+  });
+
+  app.post("/api/auth/forgot-password", async (req, res) => {
+    try {
+      const { email } = forgotPasswordSchema.parse(req.body);
+      const user = await storage.getUserByEmail(email);
+
+      if (user) {
+        const token = crypto.randomBytes(32).toString("hex");
+        const tokenHash = crypto.createHash("sha256").update(token).digest("hex");
+        const expiresAt = new Date(Date.now() + 60 * 60 * 1000);
+
+        await storage.createPasswordResetToken({
+          orgId: user.orgId,
+          userId: user.id,
+          tokenHash,
+          expiresAt,
+        });
+
+        await emailService.sendPasswordResetEmail(user.email, user.name, token, expiresAt);
+      }
+
+      res.json({ ok: true, message: "If an account exists, a reset email has been sent" });
+    } catch (err: any) {
+      res.status(400).json({ message: err.message || "Invalid request" });
+    }
+  });
+
+  app.post("/api/auth/reset-password", async (req, res) => {
+    try {
+      const { token, newPassword } = resetPasswordWithTokenSchema.parse(req.body);
+      const tokenHash = crypto.createHash("sha256").update(token).digest("hex");
+      const resetToken = await storage.getPasswordResetTokenByHash(tokenHash);
+
+      if (!resetToken || resetToken.usedAt || resetToken.expiresAt < new Date()) {
+        return res.status(400).json({ message: "Invalid or expired reset link" });
+      }
+
+      const passwordHash = await bcrypt.hash(newPassword, 10);
+      await storage.updateUser(resetToken.userId, { passwordHash, mustChangePassword: false } as any);
+      await storage.markPasswordResetTokenUsed(resetToken.id);
+
+      res.json({ ok: true });
+    } catch (err: any) {
+      res.status(400).json({ message: err.message || "Invalid request" });
+    }
+  });
+
+  app.post("/api/auth/accept-invite", async (req, res) => {
+    try {
+      const { token, password } = acceptInviteSchema.parse(req.body);
+      const tokenHash = crypto.createHash("sha256").update(token).digest("hex");
+      const inviteToken = await storage.getInviteTokenByHash(tokenHash);
+
+      if (!inviteToken || inviteToken.usedAt || inviteToken.expiresAt < new Date()) {
+        return res.status(400).json({ message: "Invalid or expired invitation link" });
+      }
+
+      const user = await storage.getUser(inviteToken.userId);
+      if (!user) return res.status(400).json({ message: "User not found" });
+
+      const passwordHash = await bcrypt.hash(password, 10);
+      await storage.updateUser(user.id, { passwordHash, mustChangePassword: false, inviteStatus: "ACTIVE" } as any);
+      await storage.markInviteTokenUsed(inviteToken.id);
+
+      const org = await storage.getOrganization(user.orgId);
+      req.session.userId = user.id;
+      req.session.orgId = user.orgId;
+      req.session.sessionVersion = org?.sessionVersion ?? 1;
+      req.session.isPlatformAdmin = false;
+
+      await new Promise<void>((resolve, reject) => {
+        req.session.save((err) => (err ? reject(err) : resolve()));
+      });
+
+      await storage.createAuditEvent({
+        orgId: user.orgId,
+        actorUserId: user.id,
+        type: "INVITE_ACCEPTED",
+        metadata: { email: user.email },
+      });
+
+      const { passwordHash: _, ...safeUser } = await storage.getUser(user.id) as any;
+      res.json({ ...safeUser, orgName: org?.name });
+    } catch (err: any) {
+      res.status(400).json({ message: err.message || "Invalid request" });
+    }
+  });
+
+  app.post("/api/auth/force-change-password", async (req, res) => {
+    try {
+      const { newPassword } = forceChangePasswordSchema.parse(req.body);
+      const { userId } = req.body;
+      if (!userId) return res.status(400).json({ message: "userId required" });
+
+      const user = await storage.getUser(userId);
+      if (!user) return res.status(400).json({ message: "User not found" });
+      if (!user.mustChangePassword) {
+        return res.status(400).json({ message: "Password change not required" });
+      }
+
+      const passwordHash = await bcrypt.hash(newPassword, 10);
+      await storage.updateUser(user.id, { passwordHash, mustChangePassword: false } as any);
+
+      const org = await storage.getOrganization(user.orgId);
+      req.session.userId = user.id;
+      req.session.orgId = user.orgId;
+      req.session.sessionVersion = org?.sessionVersion ?? 1;
+      req.session.isPlatformAdmin = user.platformRole === "PLATFORM_ADMIN";
+
+      await new Promise<void>((resolve, reject) => {
+        req.session.save((err) => (err ? reject(err) : resolve()));
+      });
+
+      await storage.createAuditEvent({
+        orgId: user.orgId,
+        actorUserId: user.id,
+        type: "PASSWORD_CHANGED",
+        metadata: { forced: true },
+      });
+
+      const { passwordHash: _, ...safeUser } = await storage.getUser(user.id) as any;
+      res.json({ ...safeUser, orgName: org?.name });
+    } catch (err: any) {
+      res.status(400).json({ message: err.message || "Invalid request" });
+    }
+  });
+
+  app.patch("/api/auth/2fa", requireAuth, async (req, res) => {
+    try {
+      const { enabled } = req.body;
+      if (typeof enabled !== "boolean") {
+        return res.status(400).json({ message: "enabled must be a boolean" });
+      }
+
+      await storage.updateUser(req.session.userId!, { twoFactorEnabled: enabled } as any);
+
+      await storage.createAuditEvent({
+        orgId: req.session.orgId!,
+        actorUserId: req.session.userId!,
+        type: enabled ? "2FA_ENABLED" : "2FA_DISABLED",
+        metadata: {},
+      });
+
+      res.json({ ok: true, twoFactorEnabled: enabled });
+    } catch (err: any) {
+      res.status(400).json({ message: err.message });
+    }
+  });
+
   app.post("/api/auth/change-password", requireAuth, async (req, res) => {
     try {
       const data = changePasswordSchema.parse(req.body);
@@ -294,6 +534,33 @@ export async function registerRoutes(
     }
   });
 
+  app.patch("/api/org/security", requireRole("OWNER", "OFFICE_ADMIN"), async (req, res) => {
+    try {
+      const securitySchema = z.object({
+        require2FA: z.boolean().optional(),
+        inviteExpiryDays: z.number().min(1).max(90).optional(),
+      });
+      const data = securitySchema.parse(req.body);
+
+      const updateData: Record<string, any> = {};
+      if (data.require2FA !== undefined) updateData.require2FA = data.require2FA;
+      if (data.inviteExpiryDays !== undefined) updateData.inviteExpiryDays = data.inviteExpiryDays;
+
+      const updated = await storage.updateOrganization(req.session.orgId!, updateData);
+
+      await storage.createAuditEvent({
+        orgId: req.session.orgId!,
+        actorUserId: req.session.userId!,
+        type: "ORG_SECURITY_UPDATED",
+        metadata: data,
+      });
+
+      res.json(updated);
+    } catch (err: any) {
+      res.status(400).json({ message: err.message });
+    }
+  });
+
   // Staff routes
   app.get("/api/staff", requireAuth, async (req, res) => {
     const staff = await storage.getUsersByOrg(req.session.orgId!);
@@ -332,23 +599,65 @@ export async function registerRoutes(
       if (existing) {
         return res.status(400).json({ message: "Email already in use" });
       }
-      const passwordHash = await bcrypt.hash(data.password, 10);
-      const user = await storage.createUser({
-        orgId: req.session.orgId!,
-        email: data.email,
-        name: data.name,
-        role: data.role,
-        jobFunction: data.jobFunction,
-        passwordHash,
-        isActive: true,
-        hireDate: new Date(),
-      });
+
+      const org = await storage.getOrganization(req.session.orgId!);
+      let user;
+
+      if (data.provisioningMode === "TEMP_PASSWORD") {
+        const tempPassword = crypto.randomBytes(4).toString("hex");
+        const passwordHash = await bcrypt.hash(tempPassword, 10);
+        user = await storage.createUser({
+          orgId: req.session.orgId!,
+          email: data.email,
+          name: data.name,
+          role: data.role,
+          jobFunction: data.jobFunction,
+          passwordHash,
+          isActive: true,
+          hireDate: new Date(),
+          mustChangePassword: true,
+          inviteStatus: "ACTIVE",
+          invitedAt: new Date(),
+          invitedByUserId: req.session.userId!,
+        });
+        await emailService.sendTempPasswordEmail(data.email, data.name, org?.name || "", tempPassword);
+      } else {
+        const randomHash = await bcrypt.hash(crypto.randomBytes(32).toString("hex"), 10);
+        user = await storage.createUser({
+          orgId: req.session.orgId!,
+          email: data.email,
+          name: data.name,
+          role: data.role,
+          jobFunction: data.jobFunction,
+          passwordHash: randomHash,
+          isActive: true,
+          hireDate: new Date(),
+          mustChangePassword: false,
+          inviteStatus: "PENDING",
+          invitedAt: new Date(),
+          invitedByUserId: req.session.userId!,
+        });
+
+        const token = crypto.randomBytes(32).toString("hex");
+        const tokenHash = crypto.createHash("sha256").update(token).digest("hex");
+        const expiryDays = org?.inviteExpiryDays ?? 7;
+        const expiresAt = new Date(Date.now() + expiryDays * 24 * 60 * 60 * 1000);
+
+        await storage.createInviteToken({
+          orgId: req.session.orgId!,
+          userId: user.id,
+          tokenHash,
+          expiresAt,
+        });
+
+        await emailService.sendInviteEmail(data.email, data.name, org?.name || "", token, expiresAt);
+      }
 
       await storage.createAuditEvent({
         orgId: req.session.orgId!,
         actorUserId: req.session.userId!,
         type: "STAFF_INVITED",
-        metadata: { name: data.name, email: data.email, role: data.role },
+        metadata: { name: data.name, email: data.email, role: data.role, provisioningMode: data.provisioningMode },
       });
 
       const assignAtHireModules = await storage.getAssignAtHireModules(req.session.orgId!);
@@ -537,7 +846,11 @@ export async function registerRoutes(
   // Bulk upload staff via CSV
   app.post("/api/staff/bulk-upload", requireRole("OWNER", "OFFICE_ADMIN"), async (req, res) => {
     try {
-      const rows = z.array(bulkUploadStaffSchema).parse(req.body);
+      const bulkSchema = z.object({
+        rows: z.array(bulkUploadStaffSchema),
+        provisioningMode: z.enum(["INVITE_LINK", "TEMP_PASSWORD"]).default("INVITE_LINK"),
+      });
+      const { rows, provisioningMode } = bulkSchema.parse(req.body);
       if (rows.length === 0) {
         return res.status(400).json({ message: "No data provided" });
       }
@@ -545,6 +858,7 @@ export async function registerRoutes(
         return res.status(400).json({ message: "Maximum 200 users per upload" });
       }
 
+      const org = await storage.getOrganization(req.session.orgId!);
       const results: { created: string[]; skipped: string[]; errors: string[] } = {
         created: [],
         skipped: [],
@@ -581,19 +895,56 @@ export async function registerRoutes(
             }
           }
 
-          const password = row.password || "Welcome123";
-          const passwordHash = await bcrypt.hash(password, 10);
+          let user;
+          if (provisioningMode === "TEMP_PASSWORD") {
+            const tempPassword = crypto.randomBytes(4).toString("hex");
+            const passwordHash = await bcrypt.hash(tempPassword, 10);
+            user = await storage.createUser({
+              orgId: req.session.orgId!,
+              email: row.email,
+              name: row.name,
+              role: "STAFF",
+              jobFunction,
+              passwordHash,
+              isActive: true,
+              hireDate: new Date(),
+              mustChangePassword: true,
+              inviteStatus: "ACTIVE",
+              invitedAt: new Date(),
+              invitedByUserId: req.session.userId!,
+            });
+            await emailService.sendTempPasswordEmail(row.email, row.name, org?.name || "", tempPassword);
+          } else {
+            const randomHash = await bcrypt.hash(crypto.randomBytes(32).toString("hex"), 10);
+            user = await storage.createUser({
+              orgId: req.session.orgId!,
+              email: row.email,
+              name: row.name,
+              role: "STAFF",
+              jobFunction,
+              passwordHash: randomHash,
+              isActive: true,
+              hireDate: new Date(),
+              mustChangePassword: false,
+              inviteStatus: "PENDING",
+              invitedAt: new Date(),
+              invitedByUserId: req.session.userId!,
+            });
 
-          const user = await storage.createUser({
-            orgId: req.session.orgId!,
-            email: row.email,
-            name: row.name,
-            role: "STAFF",
-            jobFunction,
-            passwordHash,
-            isActive: true,
-            hireDate: new Date(),
-          });
+            const token = crypto.randomBytes(32).toString("hex");
+            const tokenHash = crypto.createHash("sha256").update(token).digest("hex");
+            const expiryDays = org?.inviteExpiryDays ?? 7;
+            const expiresAt = new Date(Date.now() + expiryDays * 24 * 60 * 60 * 1000);
+
+            await storage.createInviteToken({
+              orgId: req.session.orgId!,
+              userId: user.id,
+              tokenHash,
+              expiresAt,
+            });
+
+            await emailService.sendInviteEmail(row.email, row.name, org?.name || "", token, expiresAt);
+          }
 
           for (const mod of assignAtHireModules) {
             await storage.createAssignment({
@@ -615,7 +966,7 @@ export async function registerRoutes(
         orgId: req.session.orgId!,
         actorUserId: req.session.userId!,
         type: "STAFF_BULK_UPLOADED",
-        metadata: { created: results.created.length, skipped: results.skipped.length, errors: results.errors.length },
+        metadata: { created: results.created.length, skipped: results.skipped.length, errors: results.errors.length, provisioningMode },
       });
 
       res.json(results);
@@ -1158,6 +1509,12 @@ export async function registerRoutes(
           status: "NOT_STARTED",
         });
         created.push(assignment);
+
+        const assignedMod = await storage.getModule(data.moduleTemplateId);
+        if (assignedMod && user) {
+          const assignedDueDate = data.dueDate ? new Date(data.dueDate) : new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
+          emailService.sendTrainingAssignedEmail(user.email, user.name, assignedMod.title, assignedDueDate);
+        }
       }
 
       const mod = await storage.getModule(data.moduleTemplateId);
@@ -1396,6 +1753,10 @@ export async function registerRoutes(
             type: "CERTIFICATE_GENERATED",
             metadata: { module: mod?.title, user: user?.name, certificateNumber: certNumber },
           });
+
+          if (mod && user) {
+            emailService.sendTrainingCompletedEmail(user.email, user.name, mod.title, score);
+          }
         }
       } else {
         await storage.updateAssignment(assignment.id, { status: "IN_PROGRESS" });

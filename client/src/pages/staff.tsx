@@ -32,7 +32,6 @@ interface BulkUploadRow {
   name: string;
   email: string;
   jobFunction?: string;
-  password?: string;
 }
 
 interface BulkUploadResult {
@@ -52,6 +51,7 @@ export default function StaffPage() {
   const [csvRows, setCsvRows] = useState<BulkUploadRow[]>([]);
   const [csvErrors, setCsvErrors] = useState<string[]>([]);
   const [uploadResult, setUploadResult] = useState<BulkUploadResult | null>(null);
+  const [bulkProvMode, setBulkProvMode] = useState<"INVITE_LINK" | "TEMP_PASSWORD">("INVITE_LINK");
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const { data: staff, isLoading } = useQuery<User[]>({ queryKey: ["/api/staff"] });
@@ -61,7 +61,7 @@ export default function StaffPage() {
 
   const addForm = useForm<InviteForm>({
     resolver: zodResolver(inviteStaffSchema),
-    defaultValues: { name: "", email: "", role: "STAFF", jobFunction: "Assistant", password: "" },
+    defaultValues: { name: "", email: "", role: "STAFF", jobFunction: "Assistant", provisioningMode: "INVITE_LINK" },
   });
 
   const inviteMutation = useMutation({
@@ -109,7 +109,7 @@ export default function StaffPage() {
 
   const bulkUploadMutation = useMutation({
     mutationFn: async (rows: BulkUploadRow[]) => {
-      const res = await apiRequest("POST", "/api/staff/bulk-upload", rows);
+      const res = await apiRequest("POST", "/api/staff/bulk-upload", { rows, provisioningMode: bulkProvMode });
       return res.json() as Promise<BulkUploadResult>;
     },
     onSuccess: (result) => {
@@ -142,8 +142,6 @@ export default function StaffPage() {
       const nameIdx = header.findIndex(h => h === "name" || h === "full name" || h === "fullname");
       const emailIdx = header.findIndex(h => h === "email" || h === "email address");
       const jobIdx = header.findIndex(h => h === "job function" || h === "jobfunction" || h === "job" || h === "title" || h === "position");
-      const passwordIdx = header.findIndex(h => h === "password" || h === "temp password");
-
       if (nameIdx === -1 || emailIdx === -1) {
         setCsvErrors(["CSV must have 'name' and 'email' columns"]);
         return;
@@ -157,7 +155,6 @@ export default function StaffPage() {
         const name = values[nameIdx]?.trim();
         const email = values[emailIdx]?.trim();
         const jobFunction = jobIdx >= 0 ? values[jobIdx]?.trim() : undefined;
-        const password = passwordIdx >= 0 ? values[passwordIdx]?.trim() : undefined;
 
         if (!name || !email) {
           errors.push(`Row ${i + 1}: Missing name or email`);
@@ -168,7 +165,7 @@ export default function StaffPage() {
           continue;
         }
 
-        rows.push({ name, email, jobFunction: jobFunction || undefined, password: password || undefined });
+        rows.push({ name, email, jobFunction: jobFunction || undefined });
       }
 
       setCsvRows(rows);
@@ -311,7 +308,7 @@ export default function StaffPage() {
                 <div className="rounded-md border border-dashed p-4 text-center">
                   <Upload className="mx-auto mb-2 h-8 w-8 text-muted-foreground opacity-50" />
                   <p className="mb-2 text-sm text-muted-foreground">
-                    CSV file with columns: <span className="font-medium">name</span>, <span className="font-medium">email</span>, <span className="font-medium">job function</span> (optional), <span className="font-medium">password</span> (optional, defaults to Welcome123)
+                    CSV file with columns: <span className="font-medium">name</span>, <span className="font-medium">email</span>, <span className="font-medium">job function</span> (optional)
                   </p>
                   <input
                     ref={fileInputRef}
@@ -362,6 +359,16 @@ export default function StaffPage() {
                       {csvRows.length > 20 && (
                         <p className="p-2 text-center text-xs text-muted-foreground">...and {csvRows.length - 20} more</p>
                       )}
+                    </div>
+                    <div className="space-y-2">
+                      <label className="text-sm font-medium">Provisioning Mode</label>
+                      <Select value={bulkProvMode} onValueChange={(v: "INVITE_LINK" | "TEMP_PASSWORD") => setBulkProvMode(v)}>
+                        <SelectTrigger data-testid="select-bulk-provisioning-mode"><SelectValue /></SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="INVITE_LINK">Send invite email</SelectItem>
+                          <SelectItem value="TEMP_PASSWORD">Set temporary password</SelectItem>
+                        </SelectContent>
+                      </Select>
                     </div>
                     <Button
                       className="w-full"
@@ -443,10 +450,16 @@ export default function StaffPage() {
                       <FormMessage />
                     </FormItem>
                   )} />
-                  <FormField control={addForm.control} name="password" render={({ field }) => (
+                  <FormField control={addForm.control} name="provisioningMode" render={({ field }) => (
                     <FormItem>
-                      <FormLabel>Temporary Password</FormLabel>
-                      <FormControl><Input type="password" {...field} data-testid="input-staff-password" /></FormControl>
+                      <FormLabel>Provisioning Mode</FormLabel>
+                      <Select onValueChange={field.onChange} value={field.value}>
+                        <FormControl><SelectTrigger data-testid="select-provisioning-mode"><SelectValue /></SelectTrigger></FormControl>
+                        <SelectContent>
+                          <SelectItem value="INVITE_LINK">Send invite email</SelectItem>
+                          <SelectItem value="TEMP_PASSWORD">Set temporary password</SelectItem>
+                        </SelectContent>
+                      </Select>
                       <FormMessage />
                     </FormItem>
                   )} />

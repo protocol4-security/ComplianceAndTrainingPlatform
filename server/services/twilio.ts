@@ -4,8 +4,14 @@ const accountSid = process.env.TWILIO_ACCOUNT_SID;
 const authToken = process.env.TWILIO_AUTH_TOKEN;
 const serviceSid = process.env.TWILIO_VERIFY_SERVICE_SID;
 
-const client =
-  accountSid && authToken ? Twilio(accountSid, authToken) : null;
+let client: ReturnType<typeof Twilio> | null = null;
+try {
+  if (accountSid && authToken && accountSid.startsWith("AC")) {
+    client = Twilio(accountSid, authToken);
+  }
+} catch (err: any) {
+  console.warn("Twilio initialization failed:", err.message);
+}
 
 export const twilioService = {
   async sendEmailOTP(

@@ -4,6 +4,7 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { loginSchema } from "@shared/schema";
 import { z } from "zod";
+import { useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/lib/auth";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -11,15 +12,17 @@ import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
 import { ArrowLeft, Loader2 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
+import { apiRequest } from "@/lib/queryClient";
 import logoImg from "@assets/Transparent_Logo_1770822581443.png";
 
 type LoginForm = z.infer<typeof loginSchema>;
 
 export default function LoginPage() {
-  const { login, user, isLoading: authLoading } = useAuth();
+  const { user, isLoading: authLoading } = useAuth();
   const [, setLocation] = useLocation();
   const { toast } = useToast();
   const [loading, setLoading] = useState(false);
+  const queryClient = useQueryClient();
 
   const form = useForm<LoginForm>({
     resolver: zodResolver(loginSchema),
@@ -35,7 +38,17 @@ export default function LoginPage() {
   const onSubmit = async (data: LoginForm) => {
     setLoading(true);
     try {
-      await login(data.email, data.password);
+      const res = await apiRequest("POST", "/api/auth/login", data);
+      const result = await res.json();
+      if (result.mustChangePassword) {
+        setLocation(`/force-change-password?userId=${result.userId}`);
+        return;
+      }
+      if (result.requires2FA) {
+        setLocation(`/verify-2fa?pendingLoginId=${result.pendingLoginId}`);
+        return;
+      }
+      queryClient.setQueryData(["/api/auth/me"], result);
     } catch (err: any) {
       toast({ variant: "destructive", title: "Login failed", description: err.message || "Invalid credentials" });
     } finally {
@@ -105,6 +118,11 @@ export default function LoginPage() {
                     </FormItem>
                   )}
                 />
+                <div className="text-right">
+                  <Link href="/forgot-password" className="text-sm text-primary hover:underline" data-testid="link-forgot-password">
+                    Forgot password?
+                  </Link>
+                </div>
                 <Button type="submit" className="w-full" disabled={loading} data-testid="button-submit-login">
                   {loading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
                   Sign In
