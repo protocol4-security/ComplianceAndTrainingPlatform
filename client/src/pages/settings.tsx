@@ -1,6 +1,7 @@
+import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { changePasswordSchema } from "@shared/schema";
+import { changePasswordSchema, closeOrgSchema } from "@shared/schema";
 import { z } from "zod";
 import { useMutation } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
@@ -10,15 +11,18 @@ import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "
 import { Separator } from "@/components/ui/separator";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
-import { KeyRound, Loader2 } from "lucide-react";
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
+import { KeyRound, Loader2, AlertTriangle, XCircle } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest } from "@/lib/queryClient";
 import { useAuth } from "@/lib/auth";
 
 type ChangePasswordForm = z.infer<typeof changePasswordSchema>;
 
+type CloseOrgForm = z.infer<typeof closeOrgSchema>;
+
 export default function SettingsPage() {
-  const { user } = useAuth();
+  const { user, logout } = useAuth();
   const { toast } = useToast();
 
   const form = useForm<ChangePasswordForm>({
@@ -112,6 +116,102 @@ export default function SettingsPage() {
           </Form>
         </CardContent>
       </Card>
+
+      {user?.role === "OWNER" && <CloseAccountSection orgName={user.orgName || ""} />}
     </div>
+  );
+}
+
+function CloseAccountSection({ orgName }: { orgName: string }) {
+  const { toast } = useToast();
+  const [confirmName, setConfirmName] = useState("");
+  const [password, setPassword] = useState("");
+
+  const closeMutation = useMutation({
+    mutationFn: async () => {
+      await apiRequest("POST", "/api/org/close", { confirmName, password });
+    },
+    onSuccess: () => {
+      toast({ title: "Organization closed. You will be logged out." });
+      setTimeout(() => { window.location.href = "/"; }, 1500);
+    },
+    onError: (err: any) => {
+      toast({ variant: "destructive", title: "Failed to close organization", description: err.message });
+    },
+  });
+
+  return (
+    <Card className="border-destructive/30" data-testid="card-close-account">
+      <CardHeader className="flex flex-row items-center gap-2 pb-2">
+        <AlertTriangle className="h-5 w-5 text-destructive" />
+        <div>
+          <h3 className="font-semibold text-destructive">Close Organization</h3>
+          <p className="text-sm text-muted-foreground">Permanently close your organization account</p>
+        </div>
+      </CardHeader>
+      <CardContent>
+        <Separator className="mb-4" />
+        <div className="space-y-3 text-sm text-muted-foreground max-w-lg">
+          <p>Closing your organization will:</p>
+          <ul className="list-disc pl-5 space-y-1">
+            <li>Deactivate all user accounts in your organization</li>
+            <li>Prevent any users from logging in</li>
+            <li>Retain all compliance data for regulatory requirements</li>
+          </ul>
+          <p className="font-medium text-destructive">This action cannot be undone.</p>
+        </div>
+        <div className="mt-4">
+          <AlertDialog>
+            <AlertDialogTrigger asChild>
+              <Button variant="destructive" data-testid="button-close-org">
+                <XCircle className="mr-2 h-4 w-4" />
+                Close Organization
+              </Button>
+            </AlertDialogTrigger>
+            <AlertDialogContent>
+              <AlertDialogHeader>
+                <AlertDialogTitle>Close {orgName}?</AlertDialogTitle>
+                <AlertDialogDescription>
+                  This will permanently close your organization. All users will be deactivated.
+                  Compliance data will be retained.
+                </AlertDialogDescription>
+              </AlertDialogHeader>
+              <div className="space-y-4">
+                <div className="space-y-2">
+                  <label className="text-sm font-medium">Type "{orgName}" to confirm</label>
+                  <Input
+                    value={confirmName}
+                    onChange={e => setConfirmName(e.target.value)}
+                    placeholder={orgName}
+                    data-testid="input-close-confirm-name"
+                  />
+                </div>
+                <div className="space-y-2">
+                  <label className="text-sm font-medium">Enter your password</label>
+                  <Input
+                    type="password"
+                    value={password}
+                    onChange={e => setPassword(e.target.value)}
+                    placeholder="Your password"
+                    data-testid="input-close-password"
+                  />
+                </div>
+              </div>
+              <AlertDialogFooter>
+                <AlertDialogCancel>Cancel</AlertDialogCancel>
+                <AlertDialogAction
+                  onClick={() => closeMutation.mutate()}
+                  disabled={confirmName !== orgName || !password || closeMutation.isPending}
+                  data-testid="button-confirm-close-org"
+                >
+                  {closeMutation.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                  Close Permanently
+                </AlertDialogAction>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>
+        </div>
+      </CardContent>
+    </Card>
   );
 }

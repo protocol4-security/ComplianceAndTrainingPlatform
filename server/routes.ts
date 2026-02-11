@@ -7,7 +7,7 @@ import path from "path";
 import fs from "fs";
 import { storage } from "./storage";
 import { seedDatabase, ensureYearlyTaskInstances } from "./seed";
-import { loginSchema, signupSchema, inviteStaffSchema, assignTrainingSchema, assignTrackSchema, assignByRoleSchema, assignTrackByRoleSchema, changePasswordSchema, resetPasswordSchema, createCustomModuleSchema, updateCustomModuleSchema, createQuizQuestionSchema, updateQuizQuestionSchema, createTrackLabelSchema, createJobFunctionSchema, bulkUploadStaffSchema, BUILT_IN_JOB_FUNCTIONS } from "@shared/schema";
+import { loginSchema, signupSchema, inviteStaffSchema, assignTrainingSchema, assignTrackSchema, assignByRoleSchema, assignTrackByRoleSchema, changePasswordSchema, resetPasswordSchema, createCustomModuleSchema, updateCustomModuleSchema, createQuizQuestionSchema, updateQuizQuestionSchema, createTrackLabelSchema, createJobFunctionSchema, bulkUploadStaffSchema, closeOrgSchema, suspendTenantSchema, deletionRequestSchema, BUILT_IN_JOB_FUNCTIONS } from "@shared/schema";
 import { z } from "zod";
 import connectPgSimple from "connect-pg-simple";
 import { pool } from "./db";
@@ -32,12 +32,36 @@ declare module "express-session" {
   interface SessionData {
     userId: string;
     orgId: string;
+    sessionVersion: number;
+    isPlatformAdmin: boolean;
   }
 }
 
 function requireAuth(req: Request, res: Response, next: NextFunction) {
   if (!req.session.userId) {
     return res.status(401).json({ message: "Unauthorized" });
+  }
+  next();
+}
+
+async function checkOrgStatus(req: Request, res: Response, next: NextFunction) {
+  if (!req.session.userId) return res.status(401).json({ message: "Unauthorized" });
+  if (req.session.isPlatformAdmin) return next();
+  if (!req.session.orgId) return res.status(401).json({ message: "Unauthorized" });
+
+  const org = await storage.getOrganization(req.session.orgId);
+  if (!org) return res.status(401).json({ message: "Organization not found" });
+
+  if (org.sessionVersion !== req.session.sessionVersion) {
+    req.session.destroy(() => {});
+    return res.status(401).json({ message: "Session expired. Please log in again." });
+  }
+
+  if (org.status === "SUSPENDED") {
+    return res.status(403).json({ message: "This organization is suspended. Contact support." });
+  }
+  if (org.status === "CLOSED") {
+    return res.status(403).json({ message: "This organization has been closed." });
   }
   next();
 }
@@ -51,6 +75,13 @@ function requireRole(...roles: string[]) {
     }
     next();
   };
+}
+
+function requirePlatformAdmin(req: Request, res: Response, next: NextFunction) {
+  if (!req.session.userId || !req.session.isPlatformAdmin) {
+    return res.status(403).json({ message: "Platform admin access required" });
+  }
+  next();
 }
 
 export async function registerRoutes(
@@ -86,8 +117,25 @@ export async function registerRoutes(
     const user = await storage.getUser(req.session.userId);
     if (!user) return res.status(401).json({ message: "User not found" });
     const org = await storage.getOrganization(user.orgId);
+
+    const isPlatform = user.platformRole === "PLATFORM_ADMIN";
+    if (!isPlatform && org) {
+      if (org.status !== "ACTIVE") {
+        if (org.sessionVersion !== req.session.sessionVersion) {
+          req.session.destroy(() => {});
+          return res.status(401).json({ message: "Session expired" });
+        }
+        if (org.status === "SUSPENDED") {
+          return res.status(403).json({ message: "This organization is suspended. Contact support." });
+        }
+        if (org.status === "CLOSED") {
+          return res.status(403).json({ message: "This organization has been closed." });
+        }
+      }
+    }
+
     const { passwordHash, ...safeUser } = user;
-    res.json({ ...safeUser, orgName: org?.name });
+    res.json({ ...safeUser, orgName: org?.name, orgStatus: org?.status });
   });
 
   app.post("/api/auth/login", async (req, res) => {
@@ -101,8 +149,23 @@ export async function registerRoutes(
       if (!valid) {
         return res.status(401).json({ message: "Invalid credentials" });
       }
+
+      const org = await storage.getOrganization(user.orgId);
+      const isPlatform = user.platformRole === "PLATFORM_ADMIN";
+
+      if (!isPlatform && org) {
+        if (org.status === "SUSPENDED") {
+          return res.status(403).json({ message: "This organization is suspended. Contact support." });
+        }
+        if (org.status === "CLOSED") {
+          return res.status(403).json({ message: "This organization has been closed." });
+        }
+      }
+
       req.session.userId = user.id;
       req.session.orgId = user.orgId;
+      req.session.sessionVersion = org?.sessionVersion ?? 1;
+      req.session.isPlatformAdmin = isPlatform;
 
       await new Promise<void>((resolve, reject) => {
         req.session.save((err) => (err ? reject(err) : resolve()));
@@ -115,7 +178,6 @@ export async function registerRoutes(
         metadata: { email: user.email },
       });
 
-      const org = await storage.getOrganization(user.orgId);
       const { passwordHash, ...safeUser } = user;
       res.json({ ...safeUser, orgName: org?.name });
     } catch (err: any) {
@@ -151,6 +213,8 @@ export async function registerRoutes(
 
       req.session.userId = user.id;
       req.session.orgId = org.id;
+      req.session.sessionVersion = org.sessionVersion;
+      req.session.isPlatformAdmin = false;
 
       await new Promise<void>((resolve, reject) => {
         req.session.save((err) => (err ? reject(err) : resolve()));
@@ -192,6 +256,12 @@ export async function registerRoutes(
     } catch (err: any) {
       res.status(400).json({ message: err.message });
     }
+  });
+
+  app.use("/api", (req, res, next) => {
+    const path = req.path;
+    if (path.startsWith("/auth/") || path.startsWith("/admin/")) return next();
+    checkOrgStatus(req, res, next);
   });
 
   // Organization routes
@@ -1995,6 +2065,231 @@ export async function registerRoutes(
       return res.status(404).json({ message: "File not found" });
     }
     res.sendFile(filePath);
+  });
+
+  // =============================================
+  // PLATFORM ADMIN ROUTES
+  // =============================================
+
+  app.get("/api/admin/overview", requirePlatformAdmin, async (_req, res) => {
+    const allOrgs = await storage.getAllOrganizations();
+    const activeCount = allOrgs.filter(o => o.status === "ACTIVE").length;
+    const suspendedCount = allOrgs.filter(o => o.status === "SUSPENDED").length;
+    const closedCount = allOrgs.filter(o => o.status === "CLOSED").length;
+    res.json({ totalOrgs: allOrgs.length, activeCount, suspendedCount, closedCount });
+  });
+
+  app.get("/api/admin/tenants", requirePlatformAdmin, async (_req, res) => {
+    const allOrgs = await storage.getAllOrganizations();
+    const tenantsWithStats = await Promise.all(allOrgs.map(async (org) => {
+      const orgUsers = await storage.getUsersByOrg(org.id);
+      const activeStaff = orgUsers.filter(u => u.isActive).length;
+      const owner = orgUsers.find(u => u.role === "OWNER");
+      const auditEvents = await storage.getAuditEventsByOrg(org.id);
+      const lastActivity = auditEvents.length > 0 ? auditEvents[0].createdAt : org.createdAt;
+      return {
+        ...org,
+        staffCount: activeStaff,
+        totalUsers: orgUsers.length,
+        ownerEmail: owner?.email || "N/A",
+        ownerName: owner?.name || "N/A",
+        lastActivity,
+      };
+    }));
+    res.json(tenantsWithStats);
+  });
+
+  app.get("/api/admin/tenants/:orgId", requirePlatformAdmin, async (req, res) => {
+    const org = await storage.getOrganization(req.params.orgId);
+    if (!org) return res.status(404).json({ message: "Organization not found" });
+
+    const orgUsers = await storage.getUsersByOrg(org.id);
+    const assignments = await storage.getAssignmentsByOrg(org.id);
+    const certificates = await storage.getCertificatesByOrg(org.id);
+    const auditEvents = await storage.getAuditEventsByOrg(org.id);
+    const exports = await storage.getExportJobsByOrg(org.id);
+    const deletionReqs = await storage.getDeletionRequestsByOrg(org.id);
+
+    res.json({
+      org,
+      stats: {
+        totalUsers: orgUsers.length,
+        activeUsers: orgUsers.filter(u => u.isActive).length,
+        totalAssignments: assignments.length,
+        completedAssignments: assignments.filter(a => a.status === "COMPLETED").length,
+        totalCertificates: certificates.length,
+        totalAuditEvents: auditEvents.length,
+        lastExportDate: exports.length > 0 ? exports[0].createdAt : null,
+      },
+      users: orgUsers.map(({ passwordHash, ...u }) => u),
+      recentAuditEvents: auditEvents.slice(0, 20),
+      deletionRequests: deletionReqs,
+    });
+  });
+
+  app.post("/api/admin/tenants/:orgId/suspend", requirePlatformAdmin, async (req, res) => {
+    try {
+      const { reason } = suspendTenantSchema.parse(req.body);
+      const org = await storage.getOrganization(req.params.orgId);
+      if (!org) return res.status(404).json({ message: "Organization not found" });
+      if (org.status === "CLOSED") return res.status(400).json({ message: "Cannot suspend a closed organization" });
+
+      await storage.updateOrganization(org.id, {
+        status: "SUSPENDED",
+        sessionVersion: (org.sessionVersion || 1) + 1,
+        suspendedAt: new Date(),
+      } as any);
+
+      await storage.createAuditEvent({
+        orgId: org.id,
+        actorUserId: req.session.userId!,
+        type: "PLATFORM_TENANT_SUSPEND",
+        metadata: { reason: reason || "No reason provided" },
+      });
+
+      res.json({ success: true });
+    } catch (err: any) {
+      res.status(400).json({ message: err.message });
+    }
+  });
+
+  app.post("/api/admin/tenants/:orgId/unsuspend", requirePlatformAdmin, async (req, res) => {
+    try {
+      const org = await storage.getOrganization(req.params.orgId);
+      if (!org) return res.status(404).json({ message: "Organization not found" });
+      if (org.status !== "SUSPENDED") return res.status(400).json({ message: "Organization is not suspended" });
+
+      await storage.updateOrganization(org.id, {
+        status: "ACTIVE",
+        sessionVersion: (org.sessionVersion || 1) + 1,
+        suspendedAt: null,
+      } as any);
+
+      await storage.createAuditEvent({
+        orgId: org.id,
+        actorUserId: req.session.userId!,
+        type: "PLATFORM_TENANT_UNSUSPEND",
+        metadata: {},
+      });
+
+      res.json({ success: true });
+    } catch (err: any) {
+      res.status(400).json({ message: err.message });
+    }
+  });
+
+  app.post("/api/admin/tenants/:orgId/close", requirePlatformAdmin, async (req, res) => {
+    try {
+      const org = await storage.getOrganization(req.params.orgId);
+      if (!org) return res.status(404).json({ message: "Organization not found" });
+      if (org.status === "CLOSED") return res.status(400).json({ message: "Organization is already closed" });
+
+      await storage.updateOrganization(org.id, {
+        status: "CLOSED",
+        sessionVersion: (org.sessionVersion || 1) + 1,
+        closedAt: new Date(),
+      } as any);
+
+      await storage.deactivateOrgUsers(org.id);
+
+      await storage.createAuditEvent({
+        orgId: org.id,
+        actorUserId: req.session.userId!,
+        type: "PLATFORM_TENANT_CLOSE",
+        metadata: { reason: req.body.reason || "Closed by platform admin" },
+      });
+
+      res.json({ success: true });
+    } catch (err: any) {
+      res.status(400).json({ message: err.message });
+    }
+  });
+
+  // =============================================
+  // OWNER ORG CLOSE ROUTES
+  // =============================================
+
+  app.post("/api/org/close", requireRole("OWNER"), async (req, res) => {
+    try {
+      const data = closeOrgSchema.parse(req.body);
+      const org = await storage.getOrganization(req.session.orgId!);
+      if (!org) return res.status(404).json({ message: "Organization not found" });
+
+      if (data.confirmName !== org.name) {
+        return res.status(400).json({ message: "Organization name does not match" });
+      }
+
+      const user = await storage.getUser(req.session.userId!);
+      if (!user) return res.status(401).json({ message: "Unauthorized" });
+      const validPw = await bcrypt.compare(data.password, user.passwordHash);
+      if (!validPw) return res.status(400).json({ message: "Password is incorrect" });
+
+      await storage.updateOrganization(org.id, {
+        status: "CLOSED",
+        sessionVersion: (org.sessionVersion || 1) + 1,
+        closedAt: new Date(),
+      } as any);
+
+      await storage.deactivateOrgUsers(org.id);
+
+      await storage.createAuditEvent({
+        orgId: org.id,
+        actorUserId: req.session.userId!,
+        type: "ORGANIZATION_CLOSED",
+        metadata: { closedBy: user.name },
+      });
+
+      req.session.destroy(() => {});
+      res.json({ success: true });
+    } catch (err: any) {
+      res.status(400).json({ message: err.message });
+    }
+  });
+
+  app.post("/api/org/request-deletion", requireRole("OWNER"), async (req, res) => {
+    try {
+      const { reason } = deletionRequestSchema.parse(req.body);
+      await storage.createDeletionRequest({
+        orgId: req.session.orgId!,
+        requestedByUserId: req.session.userId!,
+        reason: reason || null,
+        status: "PENDING",
+      });
+
+      await storage.createAuditEvent({
+        orgId: req.session.orgId!,
+        actorUserId: req.session.userId!,
+        type: "DELETION_REQUESTED",
+        metadata: { reason },
+      });
+
+      res.json({ success: true });
+    } catch (err: any) {
+      res.status(400).json({ message: err.message });
+    }
+  });
+
+  app.post("/api/org/export-final-audit-pack", requireRole("OWNER"), async (req, res) => {
+    try {
+      const exportJob = await storage.createExportJob({
+        orgId: req.session.orgId!,
+        requestedByUserId: req.session.userId!,
+        status: "COMPLETED",
+        dateFrom: null,
+        dateTo: null,
+      });
+
+      await storage.createAuditEvent({
+        orgId: req.session.orgId!,
+        actorUserId: req.session.userId!,
+        type: "FINAL_AUDIT_PACK_EXPORTED",
+        metadata: { exportId: exportJob.id },
+      });
+
+      res.json({ success: true, exportId: exportJob.id });
+    } catch (err: any) {
+      res.status(400).json({ message: err.message });
+    }
   });
 
   return httpServer;

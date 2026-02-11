@@ -1,0 +1,129 @@
+Implement TENANT MANAGEMENT (platform super-admin) and OWNER ACCOUNT DELETION / ORGANIZATION CLOSURE in the existing multi-tenant SaaS.
+
+Context:
+- Multi-tenant app where an Organization (dental office) owns Users, Assignments, Certificates, AuditEvents, ExportJobs, etc.
+- Roles currently include: OWNER, OFFICE_ADMIN, COMPLIANCE_OFFICER, STAFF.
+- Add a PLATFORM role for super-admin operators (internal). PLATFORM users are not scoped to a single org.
+
+GOALS
+A) Platform Tenant Management (Super Admin Console)
+B) Org Owner Self-Serve: Close Organization (Delete Account) safely and compliantly
+
+SECURITY / COMPLIANCE PRINCIPLES
+- Never hard-delete compliance records by default (training logs, certificates, audit events) due to HIPAA retention expectations.
+- Default behavior is “soft delete / deactivate” with an export option.
+- Prevent IDOR: all tenant actions must enforce permissions (PLATFORM vs org roles).
+- Provide an “export before close” step.
+- Ensure terminated organizations cannot log in or access data after closure.
+
+A) PLATFORM TENANT MANAGEMENT
+1) AUTHZ
+- Add new role: PLATFORM_ADMIN (or PLATFORM).
+- Only PLATFORM users can access /admin/* routes and platform APIs.
+- PLATFORM users can view all organizations; org-scoped users cannot.
+
+2) ADMIN PAGES
+Create pages:
+- /admin (overview metrics)
+- /admin/tenants (list/search/filter organizations)
+- /admin/tenants/[orgId] (tenant detail)
+- /admin/tenants/[orgId]/users (users in tenant)
+- /admin/tenants/[orgId]/exports (export history)
+- /admin/tenants/[orgId]/actions (suspend/unsuspend, close)
+
+Tenant List (/admin/tenants)
+- Table: org name, created date, status (ACTIVE/SUSPENDED/CLOSED), staff count, last activity date, plan (stub), risk score (if computed)
+- Search by org name and owner email
+- Filter by status
+
+Tenant Detail
+- Org profile + compliance officer
+- Counts: users, assignments, certificates, last export date
+- Activity: recent audit events
+- Buttons: Suspend / Unsuspend, Force password reset for all users (optional), Close Tenant
+
+3) TENANT STATUS
+Add Organization.status enum:
+- ACTIVE
+- SUSPENDED (login blocked, data retained)
+- CLOSED (login blocked permanently; access revoked; data retained; appears read-only)
+
+4) PLATFORM ACTIONS
+- Suspend: blocks auth/session for org users; show message “This organization is suspended. Contact support.”
+- Unsuspend: restores access
+- Close: same as org-owner close but initiated by PLATFORM; requires confirmation and records an audit event.
+
+5) AUDIT LOGGING
+Log every platform action in AuditEvent with:
+- type: PLATFORM_TENANT_SUSPEND / PLATFORM_TENANT_UNSUSPEND / PLATFORM_TENANT_CLOSE
+- metadata: orgId, reason (optional), actorUserId
+
+B) ORG OWNER SELF-SERVE: CLOSE ORGANIZATION (“DELETE ACCOUNT”)
+This is “close practice account” not destructive deletion by default.
+
+1) OWNER UI
+Add /app/settings/account (or /app/settings/billing) section:
+- “Close Practice Account” button visible only to OWNER
+- Explain consequences: users can’t access, data retained for records, option to export audit pack first
+
+2) CLOSE FLOW (2-step)
+Step 1: Export option
+- Offer “Generate Final Audit Pack” (ZIP) for full org history or chosen date range
+- When completed, show download link
+Step 2: Confirm closure
+- Require typing organization name to confirm
+- Optionally require re-auth by entering password (if password auth) or sending email confirmation code
+
+3) WHAT “CLOSE” DOES
+On confirm:
+- Set Organization.status = CLOSED
+- Set all Users in org isActive = false
+- Revoke existing sessions for org users (implement session invalidation by checking org status on every request; also store a “sessionVersion” on org and increment it on closure/suspend so old sessions fail)
+- Prevent all future logins for that org
+- Keep records intact (Assignments, QuizAttempts, Certificates, AuditEvents, ExportJobs remain)
+
+4) DATA RETENTION + HARD DELETE REQUEST (OPTIONAL)
+Implement optional “Request Permanent Deletion” form (no automated deletion):
+- Creates a DeletionRequest record for support review (do not auto-wipe)
+- Explains that compliance/legal retention may apply
+This avoids accidental destructive deletion.
+
+5) API ENDPOINTS
+Create secure server actions or API routes:
+- POST /api/admin/tenants/:orgId/suspend (PLATFORM only)
+- POST /api/admin/tenants/:orgId/unsuspend (PLATFORM only)
+- POST /api/admin/tenants/:orgId/close (PLATFORM only)
+- POST /api/org/close (OWNER only)
+- POST /api/org/export-final-audit-pack (OWNER only)
+
+C) SCHEMA CHANGES (Prisma)
+Add/modify:
+- Organization:
+  - status enum ACTIVE|SUSPENDED|CLOSED (default ACTIVE)
+  - sessionVersion Int default 1 (increment on suspend/unsuspend/close)
+  - closedAt DateTime? 
+  - suspendedAt DateTime?
+- User:
+  - platformRole enum NONE|PLATFORM_ADMIN (or role extended) OR reuse role with PLATFORM_ADMIN
+  - isActive boolean already exists: ensure org close sets false
+- DeletionRequest (optional):
+  - id, orgId, requestedByUserId, reason, status PENDING|APPROVED|DENIED, createdAt
+
+D) MIDDLEWARE / AUTH GUARD
+- On every protected route/API:
+  - If org.status != ACTIVE => block access with friendly message
+  - If session’s org sessionVersion != current org.sessionVersion => force logout
+- PLATFORM routes bypass org scoping but require platformRole.
+
+E) UX DETAILS
+- Use shadcn/ui AlertDialog for destructive actions.
+- On closure/suspension, show clear CTA: “Contact support” and a support email placeholder.
+- Ensure exports and certificates are still downloadable ONLY until closure completes; after closure, no login allowed.
+
+F) SEED
+- Seed one PLATFORM_ADMIN user for dev with known credentials.
+- Seed demo org as ACTIVE.
+
+DELIVERABLE
+- Implement pages, RBAC, schema migrations, API routes/actions, audit logging, and session invalidation.
+- Provide README notes on how to login as PLATFORM_ADMIN and how to test suspend/close flows.

@@ -17,12 +17,18 @@ export const customJobFunctions = pgTable("custom_job_functions", {
 export const trackEnum = pgEnum("track", ["HIPAA", "OSHA"]);
 export const assignmentStatusEnum = pgEnum("assignment_status", ["NOT_STARTED", "IN_PROGRESS", "COMPLETED", "OVERDUE"]);
 
+export const orgStatusEnum = pgEnum("org_status", ["ACTIVE", "SUSPENDED", "CLOSED"]);
+
 export const organizations = pgTable("organizations", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   name: text("name").notNull(),
   address: text("address"),
   calendarYearStartMonth: integer("calendar_year_start_month").default(1),
   complianceOfficerUserId: varchar("compliance_officer_user_id"),
+  status: orgStatusEnum("status").notNull().default("ACTIVE"),
+  sessionVersion: integer("session_version").notNull().default(1),
+  suspendedAt: timestamp("suspended_at"),
+  closedAt: timestamp("closed_at"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 
@@ -32,6 +38,7 @@ export const users = pgTable("users", {
   email: text("email").notNull().unique(),
   name: text("name").notNull(),
   role: roleEnum("role").notNull().default("STAFF"),
+  platformRole: text("platform_role"),
   jobFunction: text("job_function"),
   hireDate: timestamp("hire_date"),
   terminationDate: timestamp("termination_date"),
@@ -190,6 +197,16 @@ export const complianceTaskEvidence = pgTable("compliance_task_evidence", {
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 
+export const deletionRequests = pgTable("deletion_requests", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  orgId: varchar("org_id").notNull().references(() => organizations.id),
+  requestedByUserId: varchar("requested_by_user_id").notNull().references(() => users.id),
+  reason: text("reason"),
+  status: text("status").notNull().default("PENDING"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
 export const insertCustomJobFunctionSchema = createInsertSchema(customJobFunctions).omit({ id: true, createdAt: true });
 
 export const insertOrganizationSchema = createInsertSchema(organizations).omit({ id: true, createdAt: true });
@@ -207,6 +224,7 @@ export const insertComplianceTaskInstanceSchema = createInsertSchema(complianceT
 export const insertComplianceChecklistItemTemplateSchema = createInsertSchema(complianceChecklistItemTemplates).omit({ id: true });
 export const insertComplianceChecklistItemSchema = createInsertSchema(complianceChecklistItems).omit({ id: true });
 export const insertComplianceTaskEvidenceSchema = createInsertSchema(complianceTaskEvidence).omit({ id: true, createdAt: true });
+export const insertDeletionRequestSchema = createInsertSchema(deletionRequests).omit({ id: true, createdAt: true, updatedAt: true });
 
 export type Organization = typeof organizations.$inferSelect;
 export type InsertOrganization = z.infer<typeof insertOrganizationSchema>;
@@ -240,6 +258,8 @@ export type ComplianceTaskEvidence = typeof complianceTaskEvidence.$inferSelect;
 export type InsertComplianceTaskEvidence = z.infer<typeof insertComplianceTaskEvidenceSchema>;
 export type CustomJobFunction = typeof customJobFunctions.$inferSelect;
 export type InsertCustomJobFunction = z.infer<typeof insertCustomJobFunctionSchema>;
+export type DeletionRequest = typeof deletionRequests.$inferSelect;
+export type InsertDeletionRequest = z.infer<typeof insertDeletionRequestSchema>;
 
 export const loginSchema = z.object({
   email: z.string().email("Valid email required"),
@@ -337,4 +357,17 @@ export const updateQuizQuestionSchema = z.object({
   options: z.array(z.string().min(1)).min(4).optional(),
   correctIndex: z.number().min(0).optional(),
   explanation: z.string().optional(),
+});
+
+export const closeOrgSchema = z.object({
+  confirmName: z.string().min(1, "Type your organization name to confirm"),
+  password: z.string().min(1, "Password required"),
+});
+
+export const suspendTenantSchema = z.object({
+  reason: z.string().optional(),
+});
+
+export const deletionRequestSchema = z.object({
+  reason: z.string().optional(),
 });

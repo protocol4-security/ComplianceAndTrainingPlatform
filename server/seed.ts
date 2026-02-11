@@ -858,6 +858,25 @@ export async function seedLibraryModules() {
 }
 
 export async function seedDatabase() {
+  const platformAdmin = await storage.getUserByEmail("platform@protocol4.com");
+  if (!platformAdmin) {
+    console.log("Seeding platform admin user...");
+    const platformHash = await bcrypt.hash("platform123", 10);
+    const platformOrg = await storage.createOrganization({
+      name: "Protocol4 Platform",
+    });
+    await db.insert(users).values({
+      orgId: platformOrg.id,
+      email: "platform@protocol4.com",
+      name: "Platform Admin",
+      role: "OWNER",
+      platformRole: "PLATFORM_ADMIN",
+      isActive: true,
+      passwordHash: platformHash,
+    });
+    console.log("Platform admin seeded: platform@protocol4.com / platform123");
+  }
+
   const existing = await storage.getUserByEmail("demo@protocol4.com");
   if (existing) {
     console.log("Seed data already exists, skipping demo org...");

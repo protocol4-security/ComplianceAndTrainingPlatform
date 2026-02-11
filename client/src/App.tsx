@@ -5,6 +5,7 @@ import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
 import { AppSidebar } from "@/components/app-sidebar";
+import { AdminSidebar } from "@/components/admin-sidebar";
 import { AuthProvider, useAuth } from "@/lib/auth";
 import { ThemeProvider } from "@/lib/theme";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -30,25 +31,27 @@ import MyCertificatesPage from "@/pages/my-certificates";
 import TrainingTrackerPage from "@/pages/training-tracker";
 import TasksPage from "@/pages/tasks";
 import TaskDetailPage from "@/pages/task-detail";
+import AdminDashboardPage from "@/pages/admin-dashboard";
+import AdminTenantsPage from "@/pages/admin-tenants";
+import AdminTenantDetailPage from "@/pages/admin-tenant-detail";
 import NotFound from "@/pages/not-found";
+
+function LoadingSkeleton() {
+  return (
+    <div className="flex h-screen items-center justify-center">
+      <div className="space-y-4 text-center">
+        <Skeleton className="mx-auto h-12 w-12 rounded-md" />
+        <Skeleton className="mx-auto h-4 w-32" />
+      </div>
+    </div>
+  );
+}
 
 function ProtectedRoute({ component: Component }: { component: React.ComponentType<any> }) {
   const { user, isLoading } = useAuth();
 
-  if (isLoading) {
-    return (
-      <div className="flex h-screen items-center justify-center">
-        <div className="space-y-4 text-center">
-          <Skeleton className="mx-auto h-12 w-12 rounded-md" />
-          <Skeleton className="mx-auto h-4 w-32" />
-        </div>
-      </div>
-    );
-  }
-
-  if (!user) {
-    return <Redirect to="/login" />;
-  }
+  if (isLoading) return <LoadingSkeleton />;
+  if (!user) return <Redirect to="/login" />;
 
   const style = {
     "--sidebar-width": "16rem",
@@ -62,6 +65,35 @@ function ProtectedRoute({ component: Component }: { component: React.ComponentTy
         <div className="flex flex-1 flex-col overflow-hidden">
           <header className="flex h-14 items-center gap-2 border-b px-4">
             <SidebarTrigger data-testid="button-sidebar-toggle" />
+          </header>
+          <main className="flex-1 overflow-y-auto">
+            <Component />
+          </main>
+        </div>
+      </div>
+    </SidebarProvider>
+  );
+}
+
+function AdminRoute({ component: Component }: { component: React.ComponentType<any> }) {
+  const { user, isLoading } = useAuth();
+
+  if (isLoading) return <LoadingSkeleton />;
+  if (!user) return <Redirect to="/login" />;
+  if (user.platformRole !== "PLATFORM_ADMIN") return <Redirect to="/app" />;
+
+  const style = {
+    "--sidebar-width": "16rem",
+    "--sidebar-width-icon": "3rem",
+  };
+
+  return (
+    <SidebarProvider style={style as React.CSSProperties}>
+      <div className="flex h-screen w-full">
+        <AdminSidebar />
+        <div className="flex flex-1 flex-col overflow-hidden">
+          <header className="flex h-14 items-center gap-2 border-b px-4">
+            <SidebarTrigger data-testid="button-admin-sidebar-toggle" />
           </header>
           <main className="flex-1 overflow-y-auto">
             <Component />
@@ -96,6 +128,9 @@ function Router() {
       <Route path="/app/tasks/:id">{() => <ProtectedRoute component={TaskDetailPage} />}</Route>
       <Route path="/app/settings">{() => <ProtectedRoute component={SettingsPage} />}</Route>
       <Route path="/app/billing">{() => <ProtectedRoute component={BillingPage} />}</Route>
+      <Route path="/admin">{() => <AdminRoute component={AdminDashboardPage} />}</Route>
+      <Route path="/admin/tenants">{() => <AdminRoute component={AdminTenantsPage} />}</Route>
+      <Route path="/admin/tenants/:orgId">{() => <AdminRoute component={AdminTenantDetailPage} />}</Route>
       <Route component={NotFound} />
     </Switch>
   );

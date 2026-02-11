@@ -138,3 +138,20 @@ Protocol4 Compliance is a multi-tenant SaaS web app for dental offices providing
   - Max 200 users per upload, skips existing emails
   - API: POST /api/staff/bulk-upload
   - Audit event: STAFF_BULK_UPLOADED
+- Added Platform Tenant Management (Admin):
+  - Platform admin role (platformRole field on users table) with separate UI at /admin/*
+  - Organization status tracking: ACTIVE, SUSPENDED, CLOSED (orgStatusEnum)
+  - Session version tracking on organizations to force logout on status changes
+  - Admin dashboard (/admin) with org stats overview
+  - Tenant list (/admin/tenants) with search/filter by name, email, status
+  - Tenant detail (/admin/tenants/:orgId) with full stats, user list, audit events, actions
+  - Suspend/unsuspend/close org actions with confirmation dialogs
+  - Auth middleware validates org status and session version; platform admins bypass org checks
+  - Deletion requests table for owner-initiated org closure tracking
+  - API: GET /api/admin/overview, GET /api/admin/tenants, GET /api/admin/tenants/:orgId
+  - API: POST /api/admin/tenants/:orgId/suspend, /unsuspend, /close
+  - API: POST /api/org/close (owner self-close with password + name confirmation)
+  - API: POST /api/org/request-deletion (owner deletion request)
+  - Platform admin credentials: platform@protocol4.com / platform123
+  - Owner close account UI in Settings page with confirmation dialog
+  - Audit events: ORGANIZATION_SUSPENDED, ORGANIZATION_UNSUSPENDED, ORGANIZATION_CLOSED, DELETION_REQUESTED

@@ -4,7 +4,7 @@ import {
   organizations, users, moduleTemplates, quizQuestions,
   assignments, quizAttempts, certificates, auditEvents, exportJobs, trackLabels,
   complianceTaskTemplates, complianceTaskInstances, complianceChecklistItemTemplates,
-  complianceChecklistItems, complianceTaskEvidence, customJobFunctions,
+  complianceChecklistItems, complianceTaskEvidence, customJobFunctions, deletionRequests,
   type Organization, type InsertOrganization,
   type User, type InsertUser,
   type ModuleTemplate, type InsertModuleTemplate,
@@ -21,6 +21,7 @@ import {
   type ComplianceChecklistItem, type InsertComplianceChecklistItem,
   type ComplianceTaskEvidence, type InsertComplianceTaskEvidence,
   type CustomJobFunction, type InsertCustomJobFunction,
+  type DeletionRequest, type InsertDeletionRequest,
 } from "@shared/schema";
 
 export interface IStorage {
@@ -105,6 +106,13 @@ export interface IStorage {
   createCustomJobFunction(data: InsertCustomJobFunction): Promise<CustomJobFunction>;
   deleteCustomJobFunction(id: string): Promise<void>;
   getCustomJobFunctionByName(orgId: string, name: string): Promise<CustomJobFunction | undefined>;
+
+  getAllOrganizations(): Promise<Organization[]>;
+  deactivateOrgUsers(orgId: string): Promise<void>;
+
+  createDeletionRequest(data: InsertDeletionRequest): Promise<DeletionRequest>;
+  getDeletionRequestsByOrg(orgId: string): Promise<DeletionRequest[]>;
+  updateDeletionRequest(id: string, data: Partial<InsertDeletionRequest>): Promise<DeletionRequest>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -455,6 +463,28 @@ export class DatabaseStorage implements IStorage {
   async getCustomJobFunctionByName(orgId: string, name: string): Promise<CustomJobFunction | undefined> {
     const [result] = await db.select().from(customJobFunctions)
       .where(and(eq(customJobFunctions.orgId, orgId), eq(customJobFunctions.name, name)));
+    return result;
+  }
+
+  async getAllOrganizations(): Promise<Organization[]> {
+    return db.select().from(organizations).orderBy(desc(organizations.createdAt));
+  }
+
+  async deactivateOrgUsers(orgId: string): Promise<void> {
+    await db.update(users).set({ isActive: false }).where(eq(users.orgId, orgId));
+  }
+
+  async createDeletionRequest(data: InsertDeletionRequest): Promise<DeletionRequest> {
+    const [result] = await db.insert(deletionRequests).values(data).returning();
+    return result;
+  }
+
+  async getDeletionRequestsByOrg(orgId: string): Promise<DeletionRequest[]> {
+    return db.select().from(deletionRequests).where(eq(deletionRequests.orgId, orgId)).orderBy(desc(deletionRequests.createdAt));
+  }
+
+  async updateDeletionRequest(id: string, data: Partial<InsertDeletionRequest>): Promise<DeletionRequest> {
+    const [result] = await db.update(deletionRequests).set(data).where(eq(deletionRequests.id, id)).returning();
     return result;
   }
 }

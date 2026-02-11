@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { getQueryFn, apiRequest } from "./queryClient";
 import type { User } from "@shared/schema";
 
-type AuthUser = User & { orgName?: string };
+type AuthUser = User & { orgName?: string; orgStatus?: string };
 
 interface AuthContextType {
   user: AuthUser | null;

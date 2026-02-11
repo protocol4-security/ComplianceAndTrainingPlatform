@@ -28,7 +28,7 @@ export default function LoginPage() {
 
   useEffect(() => {
     if (!authLoading && user) {
-      setLocation("/app");
+      setLocation(user.platformRole === "PLATFORM_ADMIN" ? "/admin" : "/app");
     }
   }, [user, authLoading, setLocation]);
 
@@ -36,7 +36,6 @@ export default function LoginPage() {
     setLoading(true);
     try {
       await login(data.email, data.password);
-      setLocation("/app");
     } catch (err: any) {
       toast({ variant: "destructive", title: "Login failed", description: err.message || "Invalid credentials" });
     } finally {
