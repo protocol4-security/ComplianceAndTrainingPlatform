@@ -36,6 +36,43 @@ interface MyTraining {
   dueDate: string | null;
 }
 
+interface TrackLabel {
+  id: string;
+  name: string;
+}
+
+const BUILT_IN_TRACK_ORDER = ["HIPAA", "OSHA", "CUSTOM"];
+
+function getTrackTabs(modules: ModuleTemplate[] | undefined, trackLabels: TrackLabel[] | undefined): string[] {
+  const trackSet = new Set<string>();
+  modules?.forEach((m) => {
+    const track = m.moduleTrack || m.track || "CUSTOM";
+    trackSet.add(track);
+  });
+  trackLabels?.forEach((t) => trackSet.add(t.name));
+  trackSet.add("HIPAA");
+  trackSet.add("OSHA");
+
+  const tracks = Array.from(trackSet);
+  tracks.sort((a, b) => {
+    const ai = BUILT_IN_TRACK_ORDER.indexOf(a);
+    const bi = BUILT_IN_TRACK_ORDER.indexOf(b);
+    if (ai !== -1 && bi !== -1) return ai - bi;
+    if (ai !== -1) return -1;
+    if (bi !== -1) return 1;
+    return a.localeCompare(b);
+  });
+  return tracks;
+}
+
+function getModulesForTrack(modules: ModuleTemplate[] | undefined, track: string): ModuleTemplate[] {
+  if (!modules) return [];
+  return modules.filter((m) => {
+    const mt = m.moduleTrack || m.track || "CUSTOM";
+    return mt === track;
+  });
+}
+
 export default function TrainingPage() {
   const { toast } = useToast();
   const queryClient = useQueryClient();
@@ -64,6 +101,7 @@ export default function TrainingPage() {
   const { data: modules, isLoading } = useQuery<ModuleTemplate[]>({ queryKey: ["/api/modules"] });
   const { data: staff } = useQuery<User[]>({ queryKey: ["/api/staff"], enabled: isAdmin });
   const { data: myTraining } = useQuery<MyTraining[]>({ queryKey: ["/api/my-training"], enabled: !isAdmin });
+  const { data: trackLabels } = useQuery<TrackLabel[]>({ queryKey: ["/api/builder/tracks"], enabled: isAdmin });
 
   const form = useForm<AssignForm>({
     resolver: zodResolver(assignTrainingSchema),
@@ -129,8 +167,16 @@ export default function TrainingPage() {
   }
 
   if (!isAdmin && myTraining) {
-    const hipaaTraining = myTraining.filter((t) => t.moduleTrack === "HIPAA");
-    const oshaTraining = myTraining.filter((t) => t.moduleTrack === "OSHA");
+    const staffTracks = Array.from(new Set(myTraining.map((t) => t.moduleTrack || "CUSTOM")));
+    staffTracks.sort((a, b) => {
+      const ai = BUILT_IN_TRACK_ORDER.indexOf(a);
+      const bi = BUILT_IN_TRACK_ORDER.indexOf(b);
+      if (ai !== -1 && bi !== -1) return ai - bi;
+      if (ai !== -1) return -1;
+      if (bi !== -1) return 1;
+      return a.localeCompare(b);
+    });
+
     const completedCount = myTraining.filter((t) => t.status === "COMPLETED").length;
 
     const StaffModuleCard = ({ training }: { training: MyTraining }) => {
@@ -139,7 +185,7 @@ export default function TrainingPage() {
         <Card className={isCompleted ? "" : "hover-elevate"} data-testid={`card-module-${training.moduleId}`}>
           <CardContent className="p-6">
             <div className="mb-3 flex items-center justify-between gap-2">
-              <Badge variant={training.moduleTrack === "HIPAA" ? "default" : "secondary"}>
+              <Badge variant={training.moduleTrack === "HIPAA" ? "default" : training.moduleTrack === "OSHA" ? "secondary" : "outline"}>
                 {training.moduleTrack}
               </Badge>
               <div className="flex items-center gap-2">
@@ -195,42 +241,40 @@ export default function TrainingPage() {
             </CardContent>
           </Card>
         ) : (
-          <Tabs defaultValue="hipaa">
-            <TabsList>
-              <TabsTrigger value="hipaa" data-testid="tab-hipaa">HIPAA ({hipaaTraining.length})</TabsTrigger>
-              <TabsTrigger value="osha" data-testid="tab-osha">OSHA ({oshaTraining.length})</TabsTrigger>
+          <Tabs defaultValue={staffTracks[0] || "HIPAA"}>
+            <TabsList className="flex-wrap">
+              {staffTracks.map((track) => {
+                const count = myTraining.filter((t) => (t.moduleTrack || "CUSTOM") === track).length;
+                return (
+                  <TabsTrigger key={track} value={track} data-testid={`tab-${track.toLowerCase().replace(/\s+/g, "-")}`}>
+                    {track} ({count})
+                  </TabsTrigger>
+                );
+              })}
             </TabsList>
-            <TabsContent value="hipaa" className="mt-4">
-              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                {hipaaTraining.map((t) => <StaffModuleCard key={t.id} training={t} />)}
-              </div>
-              {hipaaTraining.length === 0 && (
-                <div className="flex flex-col items-center py-12 text-center">
-                  <BookOpen className="mb-2 h-8 w-8 text-muted-foreground opacity-50" />
-                  <p className="text-sm text-muted-foreground">No HIPAA training assigned</p>
-                </div>
-              )}
-            </TabsContent>
-            <TabsContent value="osha" className="mt-4">
-              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                {oshaTraining.map((t) => <StaffModuleCard key={t.id} training={t} />)}
-              </div>
-              {oshaTraining.length === 0 && (
-                <div className="flex flex-col items-center py-12 text-center">
-                  <BookOpen className="mb-2 h-8 w-8 text-muted-foreground opacity-50" />
-                  <p className="text-sm text-muted-foreground">No OSHA training assigned</p>
-                </div>
-              )}
-            </TabsContent>
+            {staffTracks.map((track) => {
+              const trackTraining = myTraining.filter((t) => (t.moduleTrack || "CUSTOM") === track);
+              return (
+                <TabsContent key={track} value={track} className="mt-4">
+                  <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                    {trackTraining.map((t) => <StaffModuleCard key={t.id} training={t} />)}
+                  </div>
+                  {trackTraining.length === 0 && (
+                    <div className="flex flex-col items-center py-12 text-center">
+                      <BookOpen className="mb-2 h-8 w-8 text-muted-foreground opacity-50" />
+                      <p className="text-sm text-muted-foreground">No {track} training assigned</p>
+                    </div>
+                  )}
+                </TabsContent>
+              );
+            })}
           </Tabs>
         )}
       </div>
     );
   }
 
-  const hipaaModules = modules?.filter((m) => m.track === "HIPAA" && m.source !== "CUSTOM") || [];
-  const oshaModules = modules?.filter((m) => m.track === "OSHA" && m.source !== "CUSTOM") || [];
-  const customModules = modules?.filter((m) => m.source === "CUSTOM") || [];
+  const adminTracks = getTrackTabs(modules, trackLabels);
 
   const handleEditModule = (mod: ModuleTemplate) => {
     if (mod.source === "CUSTOM" && mod.orgId) {
@@ -244,8 +288,8 @@ export default function TrainingPage() {
     <Card className="hover-elevate" data-testid={`card-module-${mod.id}`}>
       <CardContent className="p-6">
         <div className="mb-3 flex items-center justify-between gap-2">
-          <Badge variant={mod.source === "CUSTOM" ? "outline" : mod.track === "HIPAA" ? "default" : "secondary"}>
-            {mod.source === "CUSTOM" ? mod.moduleTrack || "Custom" : mod.track}
+          <Badge variant={mod.moduleTrack === "HIPAA" ? "default" : mod.moduleTrack === "OSHA" ? "secondary" : "outline"}>
+            {mod.moduleTrack || mod.track}
           </Badge>
           <span className="flex items-center gap-1 text-xs text-muted-foreground">
             <Clock className="h-3 w-3" />
@@ -325,7 +369,7 @@ export default function TrainingPage() {
                           <FormControl><SelectTrigger data-testid="select-role-module"><SelectValue placeholder="Select module" /></SelectTrigger></FormControl>
                           <SelectContent>
                             {modules?.map((m) => (
-                              <SelectItem key={m.id} value={m.id}>{m.track}: {m.title}</SelectItem>
+                              <SelectItem key={m.id} value={m.id}>{m.moduleTrack || m.track}: {m.title}</SelectItem>
                             ))}
                           </SelectContent>
                         </Select>
@@ -371,7 +415,7 @@ export default function TrainingPage() {
                           <FormControl><SelectTrigger data-testid="select-assign-module"><SelectValue placeholder="Select module" /></SelectTrigger></FormControl>
                           <SelectContent>
                             {modules?.map((m) => (
-                              <SelectItem key={m.id} value={m.id}>{m.track}: {m.title}</SelectItem>
+                              <SelectItem key={m.id} value={m.id}>{m.moduleTrack || m.track}: {m.title}</SelectItem>
                             ))}
                           </SelectContent>
                         </Select>
@@ -431,49 +475,33 @@ export default function TrainingPage() {
         )}
       </div>
 
-      <Tabs defaultValue="hipaa">
-        <TabsList>
-          <TabsTrigger value="hipaa" data-testid="tab-hipaa">HIPAA ({hipaaModules.length})</TabsTrigger>
-          <TabsTrigger value="osha" data-testid="tab-osha">OSHA ({oshaModules.length})</TabsTrigger>
-          {isAdmin && (
-            <TabsTrigger value="custom" data-testid="tab-custom">Custom ({customModules.length})</TabsTrigger>
-          )}
+      <Tabs defaultValue={adminTracks[0] || "HIPAA"}>
+        <TabsList className="flex-wrap">
+          {adminTracks.map((track) => {
+            const trackModules = getModulesForTrack(modules, track);
+            return (
+              <TabsTrigger key={track} value={track} data-testid={`tab-${track.toLowerCase().replace(/\s+/g, "-")}`}>
+                {track} ({trackModules.length})
+              </TabsTrigger>
+            );
+          })}
         </TabsList>
-        <TabsContent value="hipaa" className="mt-4">
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {hipaaModules.map((mod) => <ModuleCard key={mod.id} mod={mod} />)}
-          </div>
-          {hipaaModules.length === 0 && (
-            <div className="flex flex-col items-center py-12 text-center">
-              <BookOpen className="mb-2 h-8 w-8 text-muted-foreground opacity-50" />
-              <p className="text-sm text-muted-foreground">No HIPAA modules available</p>
-            </div>
-          )}
-        </TabsContent>
-        <TabsContent value="osha" className="mt-4">
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {oshaModules.map((mod) => <ModuleCard key={mod.id} mod={mod} />)}
-          </div>
-          {oshaModules.length === 0 && (
-            <div className="flex flex-col items-center py-12 text-center">
-              <BookOpen className="mb-2 h-8 w-8 text-muted-foreground opacity-50" />
-              <p className="text-sm text-muted-foreground">No OSHA modules available</p>
-            </div>
-          )}
-        </TabsContent>
-        {isAdmin && (
-          <TabsContent value="custom" className="mt-4">
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              {customModules.map((mod) => <ModuleCard key={mod.id} mod={mod} />)}
-            </div>
-            {customModules.length === 0 && (
-              <div className="flex flex-col items-center py-12 text-center">
-                <BookOpen className="mb-2 h-8 w-8 text-muted-foreground opacity-50" />
-                <p className="text-sm text-muted-foreground">No custom modules published yet. Create modules in the Module Builder.</p>
+        {adminTracks.map((track) => {
+          const trackModules = getModulesForTrack(modules, track);
+          return (
+            <TabsContent key={track} value={track} className="mt-4">
+              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                {trackModules.map((mod) => <ModuleCard key={mod.id} mod={mod} />)}
               </div>
-            )}
-          </TabsContent>
-        )}
+              {trackModules.length === 0 && (
+                <div className="flex flex-col items-center py-12 text-center">
+                  <BookOpen className="mb-2 h-8 w-8 text-muted-foreground opacity-50" />
+                  <p className="text-sm text-muted-foreground">No {track} modules available</p>
+                </div>
+              )}
+            </TabsContent>
+          );
+        })}
       </Tabs>
     </div>
   );

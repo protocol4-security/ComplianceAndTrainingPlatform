@@ -19,6 +19,8 @@ import {
   Loader2,
   Award,
   RotateCcw,
+  ChevronLeft,
+  ChevronRight,
 } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import { useToast } from "@/hooks/use-toast";
@@ -34,6 +36,11 @@ interface ModuleDetailData {
   certificate: { id: string; certificateNumber: string; issuedAt: string } | null;
 }
 
+function splitContentPages(markdown: string): string[] {
+  const pages = markdown.split(/\n---\n/).map((p) => p.trim()).filter(Boolean);
+  return pages.length > 0 ? pages : [markdown];
+}
+
 export default function ModuleDetailPage() {
   const { moduleId } = useParams<{ moduleId: string }>();
   const { user } = useAuth();
@@ -41,6 +48,7 @@ export default function ModuleDetailPage() {
   const queryClient = useQueryClient();
 
   const [view, setView] = useState<"content" | "quiz" | "results">("content");
+  const [contentPage, setContentPage] = useState(0);
   const [currentQ, setCurrentQ] = useState(0);
   const [answers, setAnswers] = useState<Record<number, number>>({});
   const [quizResult, setQuizResult] = useState<QuizAttempt | null>(null);
@@ -101,14 +109,20 @@ export default function ModuleDetailPage() {
 
   const { module: mod, questions, assignment, attempts, certificate } = data;
   const totalQuestions = questions.length;
-  const progress = totalQuestions > 0 ? ((currentQ + 1) / totalQuestions) * 100 : 0;
+  const quizProgress = totalQuestions > 0 ? ((currentQ + 1) / totalQuestions) * 100 : 0;
+
+  const pages = splitContentPages(mod.contentMarkdown);
+  const totalPages = pages.length;
+  const contentProgress = totalPages > 0 ? ((contentPage + 1) / totalPages) * 100 : 100;
 
   return (
     <div className="mx-auto max-w-4xl space-y-6 p-6">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <div className="mb-2 flex items-center gap-2">
-            <Badge variant={mod.track === "HIPAA" ? "default" : "secondary"}>{mod.track}</Badge>
+            <Badge variant={mod.moduleTrack === "HIPAA" ? "default" : mod.moduleTrack === "OSHA" ? "secondary" : "outline"}>
+              {mod.moduleTrack || mod.track}
+            </Badge>
             <span className="text-xs text-muted-foreground">v{mod.version}</span>
           </div>
           <h1 className="text-2xl font-bold" data-testid="text-module-title">{mod.title}</h1>
@@ -131,9 +145,70 @@ export default function ModuleDetailPage() {
       {view === "content" && (
         <>
           <Card>
-            <CardContent className="prose prose-sm dark:prose-invert max-w-none p-6">
-              <ReactMarkdown>{mod.contentMarkdown}</ReactMarkdown>
+            <CardHeader className="space-y-3 pb-4">
+              <div className="flex items-center justify-between">
+                <p className="text-sm text-muted-foreground" data-testid="text-page-indicator">
+                  Page {contentPage + 1} of {totalPages}
+                </p>
+                <p className="text-sm font-medium">{Math.round(contentProgress)}%</p>
+              </div>
+              <Progress value={contentProgress} className="h-2" />
+            </CardHeader>
+            <CardContent className="prose prose-sm dark:prose-invert max-w-none">
+              <ReactMarkdown>{pages[contentPage]}</ReactMarkdown>
             </CardContent>
+            <div className="flex items-center justify-between border-t p-4">
+              <Button
+                variant="outline"
+                onClick={() => setContentPage(Math.max(0, contentPage - 1))}
+                disabled={contentPage === 0}
+                data-testid="button-prev-page"
+              >
+                <ChevronLeft className="mr-2 h-4 w-4" />
+                Previous
+              </Button>
+              <div className="flex gap-1.5">
+                {pages.map((_, i) => (
+                  <button
+                    key={i}
+                    onClick={() => setContentPage(i)}
+                    className={`h-2 rounded-full transition-all ${
+                      i === contentPage ? "w-6 bg-primary" : "w-2 bg-muted-foreground/30"
+                    }`}
+                    data-testid={`button-page-dot-${i}`}
+                    aria-label={`Go to page ${i + 1}`}
+                  />
+                ))}
+              </div>
+              {contentPage < totalPages - 1 ? (
+                <Button
+                  onClick={() => setContentPage(contentPage + 1)}
+                  data-testid="button-next-page"
+                >
+                  Next
+                  <ChevronRight className="ml-2 h-4 w-4" />
+                </Button>
+              ) : (
+                <Button
+                  onClick={() => startQuizMutation.mutate()}
+                  disabled={startQuizMutation.isPending}
+                  data-testid="button-start-quiz"
+                >
+                  {startQuizMutation.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                  {attempts.length > 0 ? (
+                    <>
+                      <RotateCcw className="mr-2 h-4 w-4" />
+                      Retake Quiz
+                    </>
+                  ) : (
+                    <>
+                      <ArrowRight className="mr-2 h-4 w-4" />
+                      Start Quiz
+                    </>
+                  )}
+                </Button>
+              )}
+            </div>
           </Card>
 
           {certificate && (
@@ -179,29 +254,6 @@ export default function ModuleDetailPage() {
               </CardContent>
             </Card>
           )}
-
-          <div className="flex gap-3">
-            {assignment?.status === "COMPLETED" && !certificate ? null : (
-              <Button
-                onClick={() => startQuizMutation.mutate()}
-                disabled={startQuizMutation.isPending}
-                data-testid="button-start-quiz"
-              >
-                {startQuizMutation.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                {attempts.length > 0 ? (
-                  <>
-                    <RotateCcw className="mr-2 h-4 w-4" />
-                    Retake Quiz
-                  </>
-                ) : (
-                  <>
-                    <ArrowRight className="mr-2 h-4 w-4" />
-                    Start Quiz
-                  </>
-                )}
-              </Button>
-            )}
-          </div>
         </>
       )}
 
@@ -210,9 +262,9 @@ export default function ModuleDetailPage() {
           <CardHeader className="space-y-3 pb-4">
             <div className="flex items-center justify-between">
               <p className="text-sm text-muted-foreground">Question {currentQ + 1} of {totalQuestions}</p>
-              <p className="text-sm font-medium">{Math.round(progress)}%</p>
+              <p className="text-sm font-medium">{Math.round(quizProgress)}%</p>
             </div>
-            <Progress value={progress} className="h-2" />
+            <Progress value={quizProgress} className="h-2" />
           </CardHeader>
           <CardContent className="space-y-6">
             <h3 className="text-lg font-medium" data-testid="text-question">{questions[currentQ].prompt}</h3>
@@ -283,7 +335,7 @@ export default function ModuleDetailPage() {
               </>
             )}
             <div className="mt-6 flex gap-3">
-              <Button variant="outline" onClick={() => { setView("content"); setQuizResult(null); }} data-testid="button-back-to-content">
+              <Button variant="outline" onClick={() => { setView("content"); setQuizResult(null); setContentPage(0); }} data-testid="button-back-to-content">
                 Back to Module
               </Button>
               {!quizResult.passed && (

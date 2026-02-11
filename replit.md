@@ -87,7 +87,9 @@ Protocol4 Compliance is a multi-tenant SaaS web app for dental offices providing
   - Published custom modules appear in training catalog alongside library modules
   - API routes under /api/builder/modules and /api/builder/questions
   - Module schema extended with orgId, source (LIBRARY/CUSTOM), moduleTrack, status (DRAFT/PUBLISHED/ARCHIVED), createdByUserId, publishedAt, updatedAt
-- Training catalog admin view now has "Custom" tab showing published custom modules
+- Training catalog uses dynamic track tabs derived from module tracks + custom track labels (not hardcoded)
+- Training content displayed in carousel format: split on "---" page breaks, prev/next navigation, dot indicators, progress bar
+- Start Quiz button appears only on the last content page
 - Admin can edit any module: library modules are cloned as org-specific copies via POST /api/builder/modules/:id/clone
 - Custom modules appear in assign training dialogs alongside library modules
 - Added Training Tracker page (/app/tracker) for admins:
