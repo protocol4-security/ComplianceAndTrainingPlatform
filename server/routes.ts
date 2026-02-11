@@ -692,6 +692,34 @@ export async function registerRoutes(
     }
   });
 
+  app.delete("/api/builder/modules/:id", requireRole("OWNER", "OFFICE_ADMIN", "COMPLIANCE_OFFICER"), async (req, res) => {
+    try {
+      const mod = await storage.getModule(req.params.id);
+      if (!mod || mod.orgId !== req.session.orgId) {
+        return res.status(404).json({ message: "Module not found" });
+      }
+      if (mod.source !== "CUSTOM") {
+        return res.status(400).json({ message: "Can only delete custom modules" });
+      }
+      if (mod.status !== "DRAFT") {
+        return res.status(400).json({ message: "Can only delete draft modules. Archive published modules instead." });
+      }
+
+      await storage.deleteModule(mod.id);
+
+      await storage.createAuditEvent({
+        orgId: req.session.orgId!,
+        actorUserId: req.session.userId!,
+        type: "CUSTOM_MODULE_DELETED",
+        metadata: { title: mod.title, moduleId: mod.id },
+      });
+
+      res.json({ success: true });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
   app.post("/api/builder/modules/:id/unpublish", requireRole("OWNER", "OFFICE_ADMIN", "COMPLIANCE_OFFICER"), async (req, res) => {
     try {
       const mod = await storage.getModule(req.params.id);

@@ -13,7 +13,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Plus, Clock, Loader2, Wrench, FileText, Tag, X } from "lucide-react";
+import { Plus, Clock, Loader2, Wrench, FileText, Tag, X, Trash2, Archive } from "lucide-react";
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient as qc } from "@/lib/queryClient";
 import type { ModuleTemplate } from "@shared/schema";
@@ -84,6 +85,33 @@ export default function BuilderPage() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/builder/tracks"] });
       toast({ title: "Track deleted" });
+    },
+    onError: (err: any) => {
+      toast({ variant: "destructive", title: "Failed", description: err.message });
+    },
+  });
+
+  const deleteModuleMutation = useMutation({
+    mutationFn: async (id: string) => {
+      await apiRequest("DELETE", `/api/builder/modules/${id}`);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/builder/modules"] });
+      toast({ title: "Module deleted" });
+    },
+    onError: (err: any) => {
+      toast({ variant: "destructive", title: "Failed", description: err.message });
+    },
+  });
+
+  const archiveModuleMutation = useMutation({
+    mutationFn: async (id: string) => {
+      const res = await apiRequest("POST", `/api/builder/modules/${id}/unpublish`);
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/builder/modules"] });
+      toast({ title: "Module archived" });
     },
     onError: (err: any) => {
       toast({ variant: "destructive", title: "Failed", description: err.message });
@@ -296,12 +324,56 @@ export default function BuilderPage() {
                       </div>
                       <h3 className="mb-1 font-semibold">{mod.title}</h3>
                       <p className="mb-4 text-sm text-muted-foreground">Version {mod.version}</p>
-                      <Link href={`/app/builder/${mod.id}`}>
-                        <Button variant="outline" size="sm" className="w-full" data-testid={`button-edit-module-${mod.id}`}>
-                          <Wrench className="mr-2 h-3 w-3" />
-                          {mod.status === "DRAFT" ? "Edit Module" : "View / Manage"}
-                        </Button>
-                      </Link>
+                      <div className="flex flex-col gap-2">
+                        <Link href={`/app/builder/${mod.id}`}>
+                          <Button variant="outline" size="sm" className="w-full" data-testid={`button-edit-module-${mod.id}`}>
+                            <Wrench className="mr-2 h-3 w-3" />
+                            {mod.status === "DRAFT" ? "Edit Module" : "View / Manage"}
+                          </Button>
+                        </Link>
+                        <div className="flex gap-2">
+                          {mod.status === "DRAFT" && (
+                            <AlertDialog>
+                              <AlertDialogTrigger asChild>
+                                <Button variant="outline" size="sm" className="flex-1 text-destructive" data-testid={`button-delete-module-${mod.id}`}>
+                                  <Trash2 className="mr-1 h-3 w-3" />
+                                  Delete
+                                </Button>
+                              </AlertDialogTrigger>
+                              <AlertDialogContent>
+                                <AlertDialogHeader>
+                                  <AlertDialogTitle>Delete Draft Module</AlertDialogTitle>
+                                  <AlertDialogDescription>
+                                    This will permanently delete "{mod.title}" and all its quiz questions. This cannot be undone.
+                                  </AlertDialogDescription>
+                                </AlertDialogHeader>
+                                <AlertDialogFooter>
+                                  <AlertDialogCancel data-testid="button-cancel-delete">Cancel</AlertDialogCancel>
+                                  <AlertDialogAction
+                                    onClick={() => deleteModuleMutation.mutate(mod.id)}
+                                    data-testid="button-confirm-delete"
+                                  >
+                                    Delete
+                                  </AlertDialogAction>
+                                </AlertDialogFooter>
+                              </AlertDialogContent>
+                            </AlertDialog>
+                          )}
+                          {mod.status === "PUBLISHED" && (
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              className="flex-1"
+                              onClick={() => archiveModuleMutation.mutate(mod.id)}
+                              disabled={archiveModuleMutation.isPending}
+                              data-testid={`button-archive-module-${mod.id}`}
+                            >
+                              <Archive className="mr-1 h-3 w-3" />
+                              Archive
+                            </Button>
+                          )}
+                        </div>
+                      </div>
                     </CardContent>
                   </Card>
                 ))}

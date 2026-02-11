@@ -40,6 +40,7 @@ export interface IStorage {
   getModulesByOrg(orgId: string): Promise<ModuleTemplate[]>;
   getPublishedModulesForOrg(orgId: string): Promise<ModuleTemplate[]>;
   getAssignAtHireModules(orgId: string): Promise<ModuleTemplate[]>;
+  deleteModule(id: string): Promise<void>;
 
   getLibraryModuleByKey(title: string, version: string, track: string): Promise<ModuleTemplate | undefined>;
   deleteQuizQuestionsByModule(moduleId: string): Promise<void>;
@@ -201,6 +202,11 @@ export class DatabaseStorage implements IStorage {
         isNull(moduleTemplates.orgId)
       ));
     return result;
+  }
+
+  async deleteModule(id: string): Promise<void> {
+    await db.delete(quizQuestions).where(eq(quizQuestions.moduleTemplateId, id));
+    await db.delete(moduleTemplates).where(eq(moduleTemplates.id, id));
   }
 
   async deleteQuizQuestionsByModule(moduleId: string): Promise<void> {
