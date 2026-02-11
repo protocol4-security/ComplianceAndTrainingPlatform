@@ -173,3 +173,13 @@ Protocol4 Compliance is a multi-tenant SaaS web app for dental offices providing
   - Training notification emails on assignment creation and quiz completion
   - API routes: forgot-password, reset-password, accept-invite, verify-otp, resend-otp, force-change-password, 2fa toggle, org security
   - Email sender: noreply@protocol4.io, links use APP_BASE_URL env var
+- Added Email Verification for New Signups:
+  - New signups create unverified users (emailVerified=false), send verification email, show "Check Your Email" screen
+  - verification_tokens table with SHA-256 hashed tokens, 24-hour expiry
+  - /verify-email page processes token from URL, auto-logs in on success, redirects to dashboard
+  - Login blocks unverified users with 403, shows banner with "Resend Verification Email" button
+  - Resend endpoint generates new token and sends fresh verification email
+  - Email send failures propagated (not silently swallowed) so users aren't locked out
+  - Verify-email endpoint checks org status (suspended/closed) matching login flow
+  - All existing users marked as verified to prevent lockout
+  - API: POST /api/auth/verify-email, POST /api/auth/resend-verification
