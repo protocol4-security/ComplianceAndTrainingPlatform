@@ -58,6 +58,16 @@ const humanReadableEvent = (event: EnrichedAuditEvent): string => {
       return `${actor} published module${meta.title ? ` "${meta.title}"` : ""}`;
     case "MODULE_ARCHIVED":
       return `${actor} archived module${meta.title ? ` "${meta.title}"` : ""}`;
+    case "MODULE_CLONED":
+      return `${actor} cloned module${meta.originalTitle ? ` "${meta.originalTitle}"` : ""} for editing`;
+    case "CUSTOM_MODULE_CREATED":
+      return `${actor} created custom module${meta.title ? ` "${meta.title}"` : ""}`;
+    case "CUSTOM_MODULE_PUBLISHED":
+      return `${actor} published module${meta.title ? ` "${meta.title}"` : ""}`;
+    case "CUSTOM_MODULE_ARCHIVED":
+      return `${actor} archived module${meta.title ? ` "${meta.title}"` : ""}`;
+    case "CUSTOM_MODULE_NEW_VERSION":
+      return `${actor} created new version of${meta.title ? ` "${meta.title}"` : " a module"}`;
     default:
       return `${actor} performed ${event.type.replace(/_/g, " ").toLowerCase()}`;
   }

@@ -15,10 +15,11 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
-import { BookOpen, Clock, ArrowRight, Loader2, Send, Users, CheckCircle } from "lucide-react";
+import { BookOpen, Clock, ArrowRight, Loader2, Send, Users, CheckCircle, Pencil } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
-import { apiRequest } from "@/lib/queryClient";
+import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useAuth } from "@/lib/auth";
+import { useLocation } from "wouter";
 import type { ModuleTemplate, User } from "@shared/schema";
 
 type AssignForm = z.infer<typeof assignTrainingSchema>;
@@ -39,9 +40,26 @@ export default function TrainingPage() {
   const { toast } = useToast();
   const queryClient = useQueryClient();
   const { user } = useAuth();
+  const [, navigate] = useLocation();
   const [assignOpen, setAssignOpen] = useState(false);
   const [assignByRoleOpen, setAssignByRoleOpen] = useState(false);
   const isAdmin = user?.role === "OWNER" || user?.role === "OFFICE_ADMIN" || user?.role === "COMPLIANCE_OFFICER";
+
+  const cloneMutation = useMutation({
+    mutationFn: async (moduleId: string) => {
+      const res = await apiRequest("POST", `/api/builder/modules/${moduleId}/clone`);
+      return res.json();
+    },
+    onSuccess: (cloned) => {
+      queryClient.invalidateQueries({ queryKey: ["/api/modules"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/builder/modules"] });
+      toast({ title: "Module cloned for editing" });
+      navigate(`/app/builder/${cloned.id}`);
+    },
+    onError: (err: any) => {
+      toast({ variant: "destructive", title: "Failed to clone", description: err.message });
+    },
+  });
 
   const { data: modules, isLoading } = useQuery<ModuleTemplate[]>({ queryKey: ["/api/modules"] });
   const { data: staff } = useQuery<User[]>({ queryKey: ["/api/staff"], enabled: isAdmin });
@@ -210,15 +228,24 @@ export default function TrainingPage() {
     );
   }
 
-  const hipaaModules = modules?.filter((m) => m.track === "HIPAA") || [];
-  const oshaModules = modules?.filter((m) => m.track === "OSHA") || [];
+  const hipaaModules = modules?.filter((m) => m.track === "HIPAA" && m.source !== "CUSTOM") || [];
+  const oshaModules = modules?.filter((m) => m.track === "OSHA" && m.source !== "CUSTOM") || [];
+  const customModules = modules?.filter((m) => m.source === "CUSTOM") || [];
+
+  const handleEditModule = (mod: ModuleTemplate) => {
+    if (mod.source === "CUSTOM" && mod.orgId) {
+      navigate(`/app/builder/${mod.id}`);
+    } else {
+      cloneMutation.mutate(mod.id);
+    }
+  };
 
   const ModuleCard = ({ mod }: { mod: ModuleTemplate }) => (
     <Card className="hover-elevate" data-testid={`card-module-${mod.id}`}>
       <CardContent className="p-6">
         <div className="mb-3 flex items-center justify-between gap-2">
-          <Badge variant={mod.track === "HIPAA" ? "default" : "secondary"}>
-            {mod.track}
+          <Badge variant={mod.source === "CUSTOM" ? "outline" : mod.track === "HIPAA" ? "default" : "secondary"}>
+            {mod.source === "CUSTOM" ? mod.moduleTrack || "Custom" : mod.track}
           </Badge>
           <span className="flex items-center gap-1 text-xs text-muted-foreground">
             <Clock className="h-3 w-3" />
@@ -229,12 +256,25 @@ export default function TrainingPage() {
         <p className="mb-4 text-sm text-muted-foreground line-clamp-2">
           Version {mod.version}
         </p>
-        <Link href={`/app/training/${mod.id}`}>
-          <Button variant="outline" size="sm" className="w-full" data-testid={`button-view-module-${mod.id}`}>
-            View Module
-            <ArrowRight className="ml-2 h-3 w-3" />
-          </Button>
-        </Link>
+        <div className="flex gap-2">
+          <Link href={`/app/training/${mod.id}`} className="flex-1">
+            <Button variant="outline" size="sm" className="w-full" data-testid={`button-view-module-${mod.id}`}>
+              View Module
+              <ArrowRight className="ml-2 h-3 w-3" />
+            </Button>
+          </Link>
+          {isAdmin && (
+            <Button
+              variant="ghost"
+              size="icon"
+              onClick={() => handleEditModule(mod)}
+              disabled={cloneMutation.isPending}
+              data-testid={`button-edit-module-${mod.id}`}
+            >
+              <Pencil className="h-4 w-4" />
+            </Button>
+          )}
+        </div>
       </CardContent>
     </Card>
   );
@@ -395,6 +435,9 @@ export default function TrainingPage() {
         <TabsList>
           <TabsTrigger value="hipaa" data-testid="tab-hipaa">HIPAA ({hipaaModules.length})</TabsTrigger>
           <TabsTrigger value="osha" data-testid="tab-osha">OSHA ({oshaModules.length})</TabsTrigger>
+          {isAdmin && (
+            <TabsTrigger value="custom" data-testid="tab-custom">Custom ({customModules.length})</TabsTrigger>
+          )}
         </TabsList>
         <TabsContent value="hipaa" className="mt-4">
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -418,6 +461,19 @@ export default function TrainingPage() {
             </div>
           )}
         </TabsContent>
+        {isAdmin && (
+          <TabsContent value="custom" className="mt-4">
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              {customModules.map((mod) => <ModuleCard key={mod.id} mod={mod} />)}
+            </div>
+            {customModules.length === 0 && (
+              <div className="flex flex-col items-center py-12 text-center">
+                <BookOpen className="mb-2 h-8 w-8 text-muted-foreground opacity-50" />
+                <p className="text-sm text-muted-foreground">No custom modules published yet. Create modules in the Module Builder.</p>
+              </div>
+            )}
+          </TabsContent>
+        )}
       </Tabs>
     </div>
   );

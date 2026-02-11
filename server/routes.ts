@@ -477,14 +477,61 @@ export async function registerRoutes(
     }
   });
 
+  // Clone a library module into an org-specific editable copy
+  app.post("/api/builder/modules/:id/clone", requireRole("OWNER", "OFFICE_ADMIN", "COMPLIANCE_OFFICER"), async (req, res) => {
+    try {
+      const mod = await storage.getModule(req.params.id);
+      if (!mod) {
+        return res.status(404).json({ message: "Module not found" });
+      }
+      // Only allow cloning library modules (no orgId) or modules owned by the same org
+      if (mod.orgId && mod.orgId !== req.session.orgId) {
+        return res.status(403).json({ message: "Access denied" });
+      }
+
+      const cloned = await storage.createModule({
+        orgId: req.session.orgId!,
+        source: "CUSTOM",
+        track: mod.track,
+        moduleTrack: mod.moduleTrack || mod.track,
+        title: mod.title,
+        version: "1.0",
+        estMinutes: mod.estMinutes,
+        contentMarkdown: mod.contentMarkdown,
+        videoUrl: mod.videoUrl,
+        status: "DRAFT",
+        createdByUserId: req.session.userId!,
+      });
+
+      const questions = await storage.getQuestionsByModule(req.params.id);
+      for (const q of questions) {
+        await storage.createQuizQuestion({
+          moduleTemplateId: cloned.id,
+          prompt: q.prompt,
+          options: q.options,
+          correctIndex: q.correctIndex,
+          explanation: q.explanation,
+        });
+      }
+
+      await storage.createAuditEvent({
+        orgId: req.session.orgId!,
+        actorUserId: req.session.userId!,
+        type: "MODULE_CLONED",
+        metadata: { originalTitle: mod.title, originalId: mod.id, clonedId: cloned.id },
+      });
+
+      res.json(cloned);
+    } catch (err: any) {
+      res.status(400).json({ message: err.message });
+    }
+  });
+
   app.patch("/api/builder/modules/:id", requireRole("OWNER", "OFFICE_ADMIN", "COMPLIANCE_OFFICER"), async (req, res) => {
     try {
       const mod = await storage.getModule(req.params.id);
       if (!mod || mod.orgId !== req.session.orgId) {
         return res.status(404).json({ message: "Module not found" });
-      }
-      if (mod.source !== "CUSTOM") {
-        return res.status(403).json({ message: "Cannot edit library modules" });
       }
       if (mod.status === "PUBLISHED") {
         return res.status(400).json({ message: "Cannot edit a published module. Create a new version first." });
@@ -695,6 +742,59 @@ export async function registerRoutes(
     } catch (err: any) {
       res.status(400).json({ message: err.message });
     }
+  });
+
+  // Training tracker - per-user completion data for admins
+  app.get("/api/training/tracker", requireRole("OWNER", "OFFICE_ADMIN", "COMPLIANCE_OFFICER"), async (req, res) => {
+    const orgId = req.session.orgId!;
+    const staff = await storage.getUsersByOrg(orgId);
+    const activeStaff = staff.filter((s) => s.isActive);
+    const assignments = await storage.getAssignmentsByOrg(orgId);
+    const modules = await storage.getPublishedModulesForOrg(orgId);
+    const certs = await storage.getCertificatesByOrg(orgId);
+
+    const trackerData = activeStaff.map((user) => {
+      const userAssignments = assignments.filter((a) => a.userId === user.id);
+      const completed = userAssignments.filter((a) => a.status === "COMPLETED").length;
+      const overdue = userAssignments.filter((a) => a.status === "OVERDUE").length;
+      const inProgress = userAssignments.filter((a) => a.status === "IN_PROGRESS").length;
+      const notStarted = userAssignments.filter((a) => a.status === "NOT_STARTED").length;
+      const total = userAssignments.length;
+      const completionPercent = total > 0 ? Math.round((completed / total) * 100) : 0;
+      const userCerts = certs.filter((c) => c.userId === user.id);
+
+      const moduleDetails = userAssignments.map((a) => {
+        const mod = modules.find((m) => m.id === a.moduleTemplateId);
+        return {
+          assignmentId: a.id,
+          moduleId: a.moduleTemplateId,
+          moduleTitle: mod?.title || "Unknown",
+          moduleTrack: mod?.track || "",
+          source: mod?.source || "LIBRARY",
+          status: a.status,
+          dueDate: a.dueDate ? a.dueDate.toISOString() : null,
+          hasCertificate: userCerts.some((c) => c.moduleTemplateId === a.moduleTemplateId),
+        };
+      });
+
+      return {
+        userId: user.id,
+        userName: user.name,
+        email: user.email,
+        role: user.role,
+        jobFunction: user.jobFunction,
+        total,
+        completed,
+        overdue,
+        inProgress,
+        notStarted,
+        completionPercent,
+        certificateCount: userCerts.length,
+        modules: moduleDetails,
+      };
+    });
+
+    res.json({ tracker: trackerData, totalModules: modules.length });
   });
 
   // Assignment routes

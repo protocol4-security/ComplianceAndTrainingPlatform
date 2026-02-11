@@ -1,0 +1,279 @@
+import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { Card, CardContent } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
+import { Input } from "@/components/ui/input";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Progress } from "@/components/ui/progress";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Button } from "@/components/ui/button";
+import { Search, Users, CheckCircle, AlertTriangle, Clock, Award, Eye } from "lucide-react";
+
+interface TrackerModule {
+  assignmentId: string;
+  moduleId: string;
+  moduleTitle: string;
+  moduleTrack: string;
+  source: string;
+  status: string;
+  dueDate: string | null;
+  hasCertificate: boolean;
+}
+
+interface TrackerUser {
+  userId: string;
+  userName: string;
+  email: string;
+  role: string;
+  jobFunction: string | null;
+  total: number;
+  completed: number;
+  overdue: number;
+  inProgress: number;
+  notStarted: number;
+  completionPercent: number;
+  certificateCount: number;
+  modules: TrackerModule[];
+}
+
+interface TrackerData {
+  tracker: TrackerUser[];
+  totalModules: number;
+}
+
+const statusBadge = (status: string) => {
+  switch (status) {
+    case "COMPLETED":
+      return <Badge variant="default" className="text-xs" data-testid={`badge-status-completed`}><CheckCircle className="mr-1 h-3 w-3" />Completed</Badge>;
+    case "OVERDUE":
+      return <Badge variant="destructive" className="text-xs" data-testid={`badge-status-overdue`}><AlertTriangle className="mr-1 h-3 w-3" />Overdue</Badge>;
+    case "IN_PROGRESS":
+      return <Badge variant="secondary" className="text-xs" data-testid={`badge-status-in-progress`}><Clock className="mr-1 h-3 w-3" />In Progress</Badge>;
+    default:
+      return <Badge variant="outline" className="text-xs" data-testid={`badge-status-not-started`}>Not Started</Badge>;
+  }
+};
+
+export default function TrainingTrackerPage() {
+  const [search, setSearch] = useState("");
+  const [selectedUser, setSelectedUser] = useState<TrackerUser | null>(null);
+
+  const { data, isLoading } = useQuery<TrackerData>({ queryKey: ["/api/training/tracker"] });
+
+  if (isLoading) {
+    return (
+      <div className="space-y-6 p-6">
+        <Skeleton className="h-8 w-48" />
+        <div className="grid gap-4 sm:grid-cols-4">
+          {[1, 2, 3, 4].map((i) => <Skeleton key={i} className="h-24" />)}
+        </div>
+        <Skeleton className="h-64" />
+      </div>
+    );
+  }
+
+  const tracker = data?.tracker || [];
+  const totalModules = data?.totalModules || 0;
+
+  const filtered = tracker.filter(
+    (u) =>
+      u.userName.toLowerCase().includes(search.toLowerCase()) ||
+      u.email.toLowerCase().includes(search.toLowerCase()) ||
+      (u.jobFunction || "").toLowerCase().includes(search.toLowerCase())
+  );
+
+  const totalAssigned = tracker.reduce((sum, u) => sum + u.total, 0);
+  const totalCompleted = tracker.reduce((sum, u) => sum + u.completed, 0);
+  const totalOverdue = tracker.reduce((sum, u) => sum + u.overdue, 0);
+  const overallCompletion = totalAssigned > 0 ? Math.round((totalCompleted / totalAssigned) * 100) : 0;
+
+  return (
+    <div className="space-y-6 p-6">
+      <div>
+        <h1 className="text-2xl font-bold" data-testid="text-tracker-title">Training Tracker</h1>
+        <p className="text-muted-foreground">Monitor staff training progress across all modules</p>
+      </div>
+
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <Card>
+          <CardContent className="flex items-center gap-3 p-4">
+            <Users className="h-8 w-8 text-muted-foreground" />
+            <div>
+              <p className="text-2xl font-bold" data-testid="text-total-staff">{tracker.length}</p>
+              <p className="text-xs text-muted-foreground">Active Staff</p>
+            </div>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardContent className="flex items-center gap-3 p-4">
+            <CheckCircle className="h-8 w-8 text-green-600 dark:text-green-400" />
+            <div>
+              <p className="text-2xl font-bold" data-testid="text-completion-rate">{overallCompletion}%</p>
+              <p className="text-xs text-muted-foreground">Overall Completion</p>
+            </div>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardContent className="flex items-center gap-3 p-4">
+            <Award className="h-8 w-8 text-blue-600 dark:text-blue-400" />
+            <div>
+              <p className="text-2xl font-bold" data-testid="text-total-completed">{totalCompleted}/{totalAssigned}</p>
+              <p className="text-xs text-muted-foreground">Trainings Completed</p>
+            </div>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardContent className="flex items-center gap-3 p-4">
+            <AlertTriangle className="h-8 w-8 text-red-600 dark:text-red-400" />
+            <div>
+              <p className="text-2xl font-bold" data-testid="text-total-overdue">{totalOverdue}</p>
+              <p className="text-xs text-muted-foreground">Overdue</p>
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+
+      <div className="relative">
+        <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+        <Input
+          placeholder="Search by name, email, or job function..."
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          className="pl-9"
+          data-testid="input-tracker-search"
+        />
+      </div>
+
+      <Card>
+        <CardContent className="p-0">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Staff Member</TableHead>
+                <TableHead>Role</TableHead>
+                <TableHead>Assigned</TableHead>
+                <TableHead>Progress</TableHead>
+                <TableHead>Overdue</TableHead>
+                <TableHead>Certificates</TableHead>
+                <TableHead></TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {filtered.length === 0 ? (
+                <TableRow>
+                  <TableCell colSpan={7} className="py-8 text-center text-muted-foreground">
+                    {search ? "No staff found matching your search" : "No active staff members"}
+                  </TableCell>
+                </TableRow>
+              ) : (
+                filtered.map((user) => (
+                  <TableRow key={user.userId} data-testid={`row-tracker-${user.userId}`}>
+                    <TableCell>
+                      <div>
+                        <p className="font-medium" data-testid={`text-tracker-name-${user.userId}`}>{user.userName}</p>
+                        <p className="text-xs text-muted-foreground">{user.email}</p>
+                      </div>
+                    </TableCell>
+                    <TableCell>
+                      <div className="flex flex-col gap-1">
+                        <Badge variant="outline" className="text-xs w-fit">{user.role.replace("_", " ")}</Badge>
+                        {user.jobFunction && (
+                          <span className="text-xs text-muted-foreground">{user.jobFunction}</span>
+                        )}
+                      </div>
+                    </TableCell>
+                    <TableCell>
+                      <span data-testid={`text-tracker-assigned-${user.userId}`}>{user.total}</span>
+                    </TableCell>
+                    <TableCell>
+                      <div className="flex items-center gap-2 min-w-[120px]">
+                        <Progress value={user.completionPercent} className="h-2 flex-1" />
+                        <span className="text-xs font-medium whitespace-nowrap" data-testid={`text-tracker-progress-${user.userId}`}>
+                          {user.completed}/{user.total}
+                        </span>
+                      </div>
+                    </TableCell>
+                    <TableCell>
+                      {user.overdue > 0 ? (
+                        <Badge variant="destructive" className="text-xs" data-testid={`badge-tracker-overdue-${user.userId}`}>{user.overdue}</Badge>
+                      ) : (
+                        <span className="text-xs text-muted-foreground">0</span>
+                      )}
+                    </TableCell>
+                    <TableCell>
+                      <span className="text-sm" data-testid={`text-tracker-certs-${user.userId}`}>{user.certificateCount}</span>
+                    </TableCell>
+                    <TableCell>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        onClick={() => setSelectedUser(user)}
+                        data-testid={`button-view-details-${user.userId}`}
+                      >
+                        <Eye className="h-4 w-4" />
+                      </Button>
+                    </TableCell>
+                  </TableRow>
+                ))
+              )}
+            </TableBody>
+          </Table>
+        </CardContent>
+      </Card>
+
+      <Dialog open={!!selectedUser} onOpenChange={(open) => !open && setSelectedUser(null)}>
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle data-testid="text-detail-title">{selectedUser?.userName} - Training Details</DialogTitle>
+          </DialogHeader>
+          {selectedUser && (
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center gap-4">
+                <div className="text-sm">
+                  <span className="text-muted-foreground">Completion: </span>
+                  <span className="font-semibold">{selectedUser.completionPercent}%</span>
+                </div>
+                <div className="text-sm">
+                  <span className="text-muted-foreground">Certificates: </span>
+                  <span className="font-semibold">{selectedUser.certificateCount}</span>
+                </div>
+              </div>
+              <Progress value={selectedUser.completionPercent} className="h-2" />
+
+              {selectedUser.modules.length === 0 ? (
+                <p className="py-4 text-center text-sm text-muted-foreground">No training assigned yet</p>
+              ) : (
+                <div className="max-h-[300px] space-y-2 overflow-y-auto">
+                  {selectedUser.modules.map((mod) => (
+                    <div
+                      key={mod.assignmentId}
+                      className="flex items-center justify-between gap-2 rounded-md border p-3"
+                      data-testid={`detail-module-${mod.moduleId}`}
+                    >
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm font-medium">{mod.moduleTitle}</p>
+                        <div className="flex items-center gap-2">
+                          <Badge variant="outline" className="text-xs">{mod.moduleTrack || mod.source}</Badge>
+                          {mod.dueDate && mod.status !== "COMPLETED" && (
+                            <span className="text-xs text-muted-foreground">
+                              Due {new Date(mod.dueDate).toLocaleDateString()}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        {mod.hasCertificate && <Award className="h-4 w-4 text-blue-600 dark:text-blue-400" />}
+                        {statusBadge(mod.status)}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}

@@ -15,6 +15,7 @@ import {
   Settings,
   Wrench,
   Award,
+  ClipboardList,
 } from "lucide-react";
 import {
   Sidebar,
@@ -44,6 +45,7 @@ const mainNav = [
 ];
 
 const complianceNav = [
+  { title: "Training Tracker", url: "/app/tracker", icon: ClipboardList, testId: "link-tracker" },
   { title: "Module Builder", url: "/app/builder", icon: Wrench, testId: "link-builder" },
   { title: "Records", url: "/app/records", icon: FileText, testId: "link-records" },
   { title: "Audit Log", url: "/app/audit-log", icon: Shield, testId: "link-audit-log" },

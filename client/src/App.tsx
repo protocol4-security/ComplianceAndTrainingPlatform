@@ -27,6 +27,7 @@ import BuilderPage from "@/pages/builder";
 import BuilderEditPage from "@/pages/builder-edit";
 import StaffDetailPage from "@/pages/staff-detail";
 import MyCertificatesPage from "@/pages/my-certificates";
+import TrainingTrackerPage from "@/pages/training-tracker";
 import NotFound from "@/pages/not-found";
 
 function ProtectedRoute({ component: Component }: { component: React.ComponentType<any> }) {
@@ -88,6 +89,7 @@ function Router() {
       <Route path="/app/builder">{() => <ProtectedRoute component={BuilderPage} />}</Route>
       <Route path="/app/builder/:moduleId">{() => <ProtectedRoute component={BuilderEditPage} />}</Route>
       <Route path="/app/certificates">{() => <ProtectedRoute component={MyCertificatesPage} />}</Route>
+      <Route path="/app/tracker">{() => <ProtectedRoute component={TrainingTrackerPage} />}</Route>
       <Route path="/app/settings">{() => <ProtectedRoute component={SettingsPage} />}</Route>
       <Route path="/app/billing">{() => <ProtectedRoute component={BillingPage} />}</Route>
       <Route component={NotFound} />
