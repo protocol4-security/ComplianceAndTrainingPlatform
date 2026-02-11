@@ -51,6 +51,15 @@ function p(text: string): string {
   return `<p style="margin:0 0 12px;color:#3f3f46;font-size:14px;line-height:1.6;">${text}</p>`;
 }
 
+function logSendGridError(context: string, err: any) {
+  const details = err?.response?.body?.errors;
+  if (details) {
+    console.error(`${context} — SendGrid errors:`, JSON.stringify(details, null, 2));
+  } else {
+    console.error(`${context}:`, err?.message || err);
+  }
+}
+
 export const emailService = {
   async sendInviteEmail(
     toEmail: string,
@@ -82,7 +91,7 @@ export const emailService = {
         ),
       });
     } catch (err) {
-      console.error("Failed to send invite email:", err);
+      logSendGridError("Failed to send invite email", err);
     }
   },
 
@@ -118,7 +127,7 @@ export const emailService = {
         ),
       });
     } catch (err) {
-      console.error("Failed to send temp password email:", err);
+      logSendGridError("Failed to send temp password email", err);
     }
   },
 
@@ -153,7 +162,7 @@ export const emailService = {
         ),
       });
     } catch (err) {
-      console.error("Failed to send password reset email:", err);
+      logSendGridError("Failed to send password reset email", err);
     }
   },
 
@@ -179,7 +188,7 @@ export const emailService = {
         ),
       });
     } catch (err) {
-      console.error("Failed to send OTP email:", err);
+      logSendGridError("Failed to send OTP email", err);
     }
   },
 
@@ -219,7 +228,7 @@ export const emailService = {
         ),
       });
     } catch (err) {
-      console.error("Failed to send training assigned email:", err);
+      logSendGridError("Failed to send training assigned email", err);
     }
   },
 
@@ -254,7 +263,7 @@ export const emailService = {
         ),
       });
     } catch (err) {
-      console.error("Failed to send training completed email:", err);
+      logSendGridError("Failed to send training completed email", err);
     }
   },
 
@@ -288,7 +297,7 @@ export const emailService = {
         ),
       });
     } catch (err) {
-      console.error("Failed to send bulk invite email:", err);
+      logSendGridError("Failed to send bulk invite email", err);
     }
   },
 };
