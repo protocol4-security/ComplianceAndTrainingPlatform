@@ -4,7 +4,7 @@ import session from "express-session";
 import bcrypt from "bcryptjs";
 import { storage } from "./storage";
 import { seedDatabase } from "./seed";
-import { loginSchema, signupSchema, inviteStaffSchema, assignTrainingSchema, assignByRoleSchema, changePasswordSchema, resetPasswordSchema, createCustomModuleSchema, updateCustomModuleSchema, createQuizQuestionSchema, updateQuizQuestionSchema } from "@shared/schema";
+import { loginSchema, signupSchema, inviteStaffSchema, assignTrainingSchema, assignByRoleSchema, changePasswordSchema, resetPasswordSchema, createCustomModuleSchema, updateCustomModuleSchema, createQuizQuestionSchema, updateQuizQuestionSchema, createTrackLabelSchema } from "@shared/schema";
 import { z } from "zod";
 import connectPgSimple from "connect-pg-simple";
 import { pool } from "./db";
@@ -522,6 +522,52 @@ export async function registerRoutes(
       });
 
       res.json(cloned);
+    } catch (err: any) {
+      res.status(400).json({ message: err.message });
+    }
+  });
+
+  app.get("/api/builder/tracks", requireRole("OWNER", "OFFICE_ADMIN", "COMPLIANCE_OFFICER"), async (req, res) => {
+    const tracks = await storage.getTrackLabelsByOrg(req.session.orgId!);
+    res.json(tracks);
+  });
+
+  app.post("/api/builder/tracks", requireRole("OWNER", "OFFICE_ADMIN", "COMPLIANCE_OFFICER"), async (req, res) => {
+    try {
+      const data = createTrackLabelSchema.parse(req.body);
+      const existing = await storage.getTrackLabelsByOrg(req.session.orgId!);
+      const nameUpper = data.name.trim().toUpperCase();
+      if (["HIPAA", "OSHA", "CUSTOM"].includes(nameUpper) || existing.some(t => t.name.toUpperCase() === nameUpper)) {
+        return res.status(400).json({ message: "A track with that name already exists" });
+      }
+      const track = await storage.createTrackLabel({ orgId: req.session.orgId!, name: data.name.trim() });
+      await storage.createAuditEvent({
+        orgId: req.session.orgId!,
+        actorUserId: req.session.userId!,
+        type: "TRACK_CREATED",
+        metadata: { trackName: track.name, trackId: track.id },
+      });
+      res.json(track);
+    } catch (err: any) {
+      res.status(400).json({ message: err.message });
+    }
+  });
+
+  app.delete("/api/builder/tracks/:id", requireRole("OWNER", "OFFICE_ADMIN", "COMPLIANCE_OFFICER"), async (req, res) => {
+    try {
+      const tracks = await storage.getTrackLabelsByOrg(req.session.orgId!);
+      const track = tracks.find(t => t.id === req.params.id);
+      if (!track) {
+        return res.status(404).json({ message: "Track not found" });
+      }
+      await storage.deleteTrackLabel(req.params.id);
+      await storage.createAuditEvent({
+        orgId: req.session.orgId!,
+        actorUserId: req.session.userId!,
+        type: "TRACK_DELETED",
+        metadata: { trackName: track.name, trackId: track.id },
+      });
+      res.json({ ok: true });
     } catch (err: any) {
       res.status(400).json({ message: err.message });
     }

@@ -113,6 +113,13 @@ export const exportJobs = pgTable("export_jobs", {
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 
+export const trackLabels = pgTable("track_labels", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  orgId: varchar("org_id").notNull().references(() => organizations.id),
+  name: text("name").notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
 export const insertOrganizationSchema = createInsertSchema(organizations).omit({ id: true, createdAt: true });
 export const insertUserSchema = createInsertSchema(users).omit({ id: true, createdAt: true });
 export const insertModuleTemplateSchema = createInsertSchema(moduleTemplates).omit({ id: true, createdAt: true });
@@ -122,6 +129,7 @@ export const insertQuizAttemptSchema = createInsertSchema(quizAttempts).omit({ i
 export const insertCertificateSchema = createInsertSchema(certificates).omit({ id: true, issuedAt: true });
 export const insertAuditEventSchema = createInsertSchema(auditEvents).omit({ id: true, createdAt: true });
 export const insertExportJobSchema = createInsertSchema(exportJobs).omit({ id: true, createdAt: true });
+export const insertTrackLabelSchema = createInsertSchema(trackLabels).omit({ id: true, createdAt: true });
 
 export type Organization = typeof organizations.$inferSelect;
 export type InsertOrganization = z.infer<typeof insertOrganizationSchema>;
@@ -141,6 +149,8 @@ export type AuditEvent = typeof auditEvents.$inferSelect;
 export type InsertAuditEvent = z.infer<typeof insertAuditEventSchema>;
 export type ExportJob = typeof exportJobs.$inferSelect;
 export type InsertExportJob = z.infer<typeof insertExportJobSchema>;
+export type TrackLabel = typeof trackLabels.$inferSelect;
+export type InsertTrackLabel = z.infer<typeof insertTrackLabelSchema>;
 
 export const loginSchema = z.object({
   email: z.string().email("Valid email required"),
@@ -185,7 +195,7 @@ export const resetPasswordSchema = z.object({
 
 export const createCustomModuleSchema = z.object({
   title: z.string().min(2, "Title is required"),
-  moduleTrack: z.enum(["HIPAA", "OSHA", "CUSTOM"]),
+  moduleTrack: z.string().min(1, "Track is required"),
   estMinutes: z.number().min(1).max(480),
   contentMarkdown: z.string().optional(),
   videoUrl: z.string().optional(),
@@ -193,10 +203,14 @@ export const createCustomModuleSchema = z.object({
 
 export const updateCustomModuleSchema = z.object({
   title: z.string().min(2).optional(),
-  moduleTrack: z.enum(["HIPAA", "OSHA", "CUSTOM"]).optional(),
+  moduleTrack: z.string().min(1).optional(),
   estMinutes: z.number().min(1).max(480).optional(),
   contentMarkdown: z.string().optional(),
   videoUrl: z.string().optional(),
+});
+
+export const createTrackLabelSchema = z.object({
+  name: z.string().min(1, "Track name is required").max(50, "Track name too long"),
 });
 
 export const createQuizQuestionSchema = z.object({

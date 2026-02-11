@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { createCustomModuleSchema } from "@shared/schema";
+import { createCustomModuleSchema, createTrackLabelSchema } from "@shared/schema";
 import { z } from "zod";
 import { Link } from "wouter";
 import { Card, CardContent } from "@/components/ui/card";
@@ -13,19 +13,33 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Plus, Clock, ArrowRight, Loader2, Wrench, FileText } from "lucide-react";
+import { Plus, Clock, Loader2, Wrench, FileText, Tag, X } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
-import { apiRequest } from "@/lib/queryClient";
+import { apiRequest, queryClient as qc } from "@/lib/queryClient";
 import type { ModuleTemplate } from "@shared/schema";
 
 type CreateForm = z.infer<typeof createCustomModuleSchema>;
+
+interface TrackLabel {
+  id: string;
+  name: string;
+  orgId: string;
+  createdAt: string;
+}
+
+const BUILT_IN_TRACKS = ["HIPAA", "OSHA", "CUSTOM"];
 
 export default function BuilderPage() {
   const { toast } = useToast();
   const queryClient = useQueryClient();
   const [createOpen, setCreateOpen] = useState(false);
+  const [trackMgmtOpen, setTrackMgmtOpen] = useState(false);
+  const [newTrackName, setNewTrackName] = useState("");
 
   const { data: modules, isLoading } = useQuery<ModuleTemplate[]>({ queryKey: ["/api/builder/modules"] });
+  const { data: customTracks } = useQuery<TrackLabel[]>({ queryKey: ["/api/builder/tracks"] });
+
+  const allTrackOptions = [...BUILT_IN_TRACKS, ...(customTracks?.map(t => t.name) || [])];
 
   const form = useForm<CreateForm>({
     resolver: zodResolver(createCustomModuleSchema),
@@ -48,6 +62,34 @@ export default function BuilderPage() {
     },
   });
 
+  const createTrackMutation = useMutation({
+    mutationFn: async (name: string) => {
+      const res = await apiRequest("POST", "/api/builder/tracks", { name });
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/builder/tracks"] });
+      setNewTrackName("");
+      toast({ title: "Track created" });
+    },
+    onError: (err: any) => {
+      toast({ variant: "destructive", title: "Failed", description: err.message });
+    },
+  });
+
+  const deleteTrackMutation = useMutation({
+    mutationFn: async (id: string) => {
+      await apiRequest("DELETE", `/api/builder/tracks/${id}`);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/builder/tracks"] });
+      toast({ title: "Track deleted" });
+    },
+    onError: (err: any) => {
+      toast({ variant: "destructive", title: "Failed", description: err.message });
+    },
+  });
+
   const statusBadge = (status: string) => {
     switch (status) {
       case "PUBLISHED": return <Badge variant="default">Published</Badge>;
@@ -60,9 +102,32 @@ export default function BuilderPage() {
     switch (track) {
       case "HIPAA": return <Badge variant="default">HIPAA</Badge>;
       case "OSHA": return <Badge variant="secondary">OSHA</Badge>;
-      default: return <Badge variant="outline">Custom</Badge>;
+      case "CUSTOM": return <Badge variant="outline">Custom</Badge>;
+      default: return <Badge variant="outline">{track}</Badge>;
     }
   };
+
+  const sortedModules = [...(modules || [])].sort((a, b) => {
+    const trackCompare = a.moduleTrack.localeCompare(b.moduleTrack);
+    if (trackCompare !== 0) return trackCompare;
+    return a.title.localeCompare(b.title);
+  });
+
+  const groupedByTrack: Record<string, ModuleTemplate[]> = {};
+  for (const mod of sortedModules) {
+    const track = mod.moduleTrack || "CUSTOM";
+    if (!groupedByTrack[track]) groupedByTrack[track] = [];
+    groupedByTrack[track].push(mod);
+  }
+
+  const trackOrder = Object.keys(groupedByTrack).sort((a, b) => {
+    const aIdx = BUILT_IN_TRACKS.indexOf(a);
+    const bIdx = BUILT_IN_TRACKS.indexOf(b);
+    if (aIdx !== -1 && bIdx !== -1) return aIdx - bIdx;
+    if (aIdx !== -1) return -1;
+    if (bIdx !== -1) return 1;
+    return a.localeCompare(b);
+  });
 
   if (isLoading) {
     return (
@@ -82,87 +147,166 @@ export default function BuilderPage() {
           <h1 className="text-2xl font-bold" data-testid="text-builder-title">Module Builder</h1>
           <p className="text-muted-foreground">Create and manage custom training modules for your practice</p>
         </div>
-        <Dialog open={createOpen} onOpenChange={setCreateOpen}>
-          <DialogTrigger asChild>
-            <Button data-testid="button-create-module">
-              <Plus className="mr-2 h-4 w-4" />
-              Create Module
-            </Button>
-          </DialogTrigger>
-          <DialogContent className="max-w-md">
-            <DialogHeader>
-              <DialogTitle>Create Custom Module</DialogTitle>
-              <DialogDescription>Start building a new training module for your practice.</DialogDescription>
-            </DialogHeader>
-            <Form {...form}>
-              <form onSubmit={form.handleSubmit((v) => createMutation.mutate(v))} className="space-y-4">
-                <FormField control={form.control} name="title" render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Module Title</FormLabel>
-                    <FormControl>
-                      <Input placeholder="e.g. Office Emergency Procedures" {...field} data-testid="input-module-title" />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )} />
-                <FormField control={form.control} name="moduleTrack" render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Track</FormLabel>
-                    <Select onValueChange={field.onChange} value={field.value}>
-                      <FormControl><SelectTrigger data-testid="select-module-track"><SelectValue placeholder="Select track" /></SelectTrigger></FormControl>
-                      <SelectContent>
-                        <SelectItem value="HIPAA">HIPAA</SelectItem>
-                        <SelectItem value="OSHA">OSHA</SelectItem>
-                        <SelectItem value="CUSTOM">Custom</SelectItem>
-                      </SelectContent>
-                    </Select>
-                    <FormMessage />
-                  </FormItem>
-                )} />
-                <FormField control={form.control} name="estMinutes" render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Estimated Duration (minutes)</FormLabel>
-                    <FormControl>
-                      <Input type="number" min={1} max={480} {...field} onChange={(e) => field.onChange(parseInt(e.target.value) || 1)} data-testid="input-est-minutes" />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )} />
-                <Button type="submit" className="w-full" disabled={createMutation.isPending} data-testid="button-submit-create">
-                  {createMutation.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                  Create Draft Module
-                </Button>
-              </form>
-            </Form>
-          </DialogContent>
-        </Dialog>
+        <div className="flex flex-wrap items-center gap-2">
+          <Dialog open={trackMgmtOpen} onOpenChange={setTrackMgmtOpen}>
+            <DialogTrigger asChild>
+              <Button variant="outline" data-testid="button-manage-tracks">
+                <Tag className="mr-2 h-4 w-4" />
+                Manage Tracks
+              </Button>
+            </DialogTrigger>
+            <DialogContent className="max-w-md">
+              <DialogHeader>
+                <DialogTitle>Track Labels</DialogTitle>
+                <DialogDescription>Create custom track labels to organize your training modules.</DialogDescription>
+              </DialogHeader>
+              <div className="space-y-4">
+                <div>
+                  <p className="mb-2 text-sm font-medium">Built-in Tracks</p>
+                  <div className="flex flex-wrap gap-2">
+                    {BUILT_IN_TRACKS.map(t => (
+                      <Badge key={t} variant={t === "HIPAA" ? "default" : t === "OSHA" ? "secondary" : "outline"}>
+                        {t}
+                      </Badge>
+                    ))}
+                  </div>
+                </div>
+                {customTracks && customTracks.length > 0 && (
+                  <div>
+                    <p className="mb-2 text-sm font-medium">Custom Tracks</p>
+                    <div className="space-y-2">
+                      {customTracks.map(t => (
+                        <div key={t.id} className="flex items-center justify-between gap-2 rounded-md border p-2" data-testid={`track-label-${t.id}`}>
+                          <span className="text-sm">{t.name}</span>
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            onClick={() => deleteTrackMutation.mutate(t.id)}
+                            disabled={deleteTrackMutation.isPending}
+                            data-testid={`button-delete-track-${t.id}`}
+                          >
+                            <X className="h-4 w-4 text-destructive" />
+                          </Button>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+                <div className="flex gap-2">
+                  <Input
+                    value={newTrackName}
+                    onChange={(e) => setNewTrackName(e.target.value)}
+                    placeholder="New track name..."
+                    data-testid="input-new-track"
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" && newTrackName.trim()) {
+                        e.preventDefault();
+                        createTrackMutation.mutate(newTrackName.trim());
+                      }
+                    }}
+                  />
+                  <Button
+                    onClick={() => newTrackName.trim() && createTrackMutation.mutate(newTrackName.trim())}
+                    disabled={!newTrackName.trim() || createTrackMutation.isPending}
+                    data-testid="button-add-track"
+                  >
+                    {createTrackMutation.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
+                  </Button>
+                </div>
+              </div>
+            </DialogContent>
+          </Dialog>
+          <Dialog open={createOpen} onOpenChange={setCreateOpen}>
+            <DialogTrigger asChild>
+              <Button data-testid="button-create-module">
+                <Plus className="mr-2 h-4 w-4" />
+                Create Module
+              </Button>
+            </DialogTrigger>
+            <DialogContent className="max-w-md">
+              <DialogHeader>
+                <DialogTitle>Create Custom Module</DialogTitle>
+                <DialogDescription>Start building a new training module for your practice.</DialogDescription>
+              </DialogHeader>
+              <Form {...form}>
+                <form onSubmit={form.handleSubmit((v) => createMutation.mutate(v))} className="space-y-4">
+                  <FormField control={form.control} name="title" render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>Module Title</FormLabel>
+                      <FormControl>
+                        <Input placeholder="e.g. Office Emergency Procedures" {...field} data-testid="input-module-title" />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )} />
+                  <FormField control={form.control} name="moduleTrack" render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>Track</FormLabel>
+                      <Select onValueChange={field.onChange} value={field.value}>
+                        <FormControl><SelectTrigger data-testid="select-module-track"><SelectValue placeholder="Select track" /></SelectTrigger></FormControl>
+                        <SelectContent>
+                          {allTrackOptions.map(t => (
+                            <SelectItem key={t} value={t}>{t === "CUSTOM" ? "Custom" : t}</SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                      <FormMessage />
+                    </FormItem>
+                  )} />
+                  <FormField control={form.control} name="estMinutes" render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>Estimated Duration (minutes)</FormLabel>
+                      <FormControl>
+                        <Input type="number" min={1} max={480} {...field} onChange={(e) => field.onChange(parseInt(e.target.value) || 1)} data-testid="input-est-minutes" />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )} />
+                  <Button type="submit" className="w-full" disabled={createMutation.isPending} data-testid="button-submit-create">
+                    {createMutation.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                    Create Draft Module
+                  </Button>
+                </form>
+              </Form>
+            </DialogContent>
+          </Dialog>
+        </div>
       </div>
 
-      {modules && modules.length > 0 ? (
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {modules.map((mod) => (
-            <Card key={mod.id} className="hover-elevate" data-testid={`card-builder-module-${mod.id}`}>
-              <CardContent className="p-6">
-                <div className="mb-3 flex items-center justify-between gap-2 flex-wrap">
-                  <div className="flex items-center gap-2">
-                    {trackBadge(mod.moduleTrack)}
-                    {statusBadge(mod.status)}
-                  </div>
-                  <span className="flex items-center gap-1 text-xs text-muted-foreground">
-                    <Clock className="h-3 w-3" />
-                    {mod.estMinutes} min
-                  </span>
-                </div>
-                <h3 className="mb-1 font-semibold">{mod.title}</h3>
-                <p className="mb-4 text-sm text-muted-foreground">Version {mod.version}</p>
-                <Link href={`/app/builder/${mod.id}`}>
-                  <Button variant="outline" size="sm" className="w-full" data-testid={`button-edit-module-${mod.id}`}>
-                    <Wrench className="mr-2 h-3 w-3" />
-                    {mod.status === "DRAFT" ? "Edit Module" : "View / Manage"}
-                  </Button>
-                </Link>
-              </CardContent>
-            </Card>
+      {sortedModules.length > 0 ? (
+        <div className="space-y-8">
+          {trackOrder.map(track => (
+            <div key={track} data-testid={`track-group-${track}`}>
+              <div className="mb-3 flex items-center gap-2">
+                {trackBadge(track)}
+                <span className="text-sm text-muted-foreground">({groupedByTrack[track].length} module{groupedByTrack[track].length !== 1 ? "s" : ""})</span>
+              </div>
+              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                {groupedByTrack[track].map((mod) => (
+                  <Card key={mod.id} className="hover-elevate" data-testid={`card-builder-module-${mod.id}`}>
+                    <CardContent className="p-6">
+                      <div className="mb-3 flex items-center justify-between gap-2 flex-wrap">
+                        <div className="flex items-center gap-2">
+                          {statusBadge(mod.status)}
+                        </div>
+                        <span className="flex items-center gap-1 text-xs text-muted-foreground">
+                          <Clock className="h-3 w-3" />
+                          {mod.estMinutes} min
+                        </span>
+                      </div>
+                      <h3 className="mb-1 font-semibold">{mod.title}</h3>
+                      <p className="mb-4 text-sm text-muted-foreground">Version {mod.version}</p>
+                      <Link href={`/app/builder/${mod.id}`}>
+                        <Button variant="outline" size="sm" className="w-full" data-testid={`button-edit-module-${mod.id}`}>
+                          <Wrench className="mr-2 h-3 w-3" />
+                          {mod.status === "DRAFT" ? "Edit Module" : "View / Manage"}
+                        </Button>
+                      </Link>
+                    </CardContent>
+                  </Card>
+                ))}
+              </div>
+            </div>
           ))}
         </div>
       ) : (

@@ -2,7 +2,7 @@ import { eq, and, desc, gte, lte, or, ne, sql, inArray, isNull } from "drizzle-o
 import { db } from "./db";
 import {
   organizations, users, moduleTemplates, quizQuestions,
-  assignments, quizAttempts, certificates, auditEvents, exportJobs,
+  assignments, quizAttempts, certificates, auditEvents, exportJobs, trackLabels,
   type Organization, type InsertOrganization,
   type User, type InsertUser,
   type ModuleTemplate, type InsertModuleTemplate,
@@ -12,6 +12,7 @@ import {
   type Certificate, type InsertCertificate,
   type AuditEvent, type InsertAuditEvent,
   type ExportJob, type InsertExportJob,
+  type TrackLabel, type InsertTrackLabel,
 } from "@shared/schema";
 
 export interface IStorage {
@@ -59,6 +60,10 @@ export interface IStorage {
   createExportJob(e: InsertExportJob): Promise<ExportJob>;
   getExportJobsByOrg(orgId: string): Promise<ExportJob[]>;
   updateExportJob(id: string, data: Partial<InsertExportJob>): Promise<ExportJob>;
+
+  getTrackLabelsByOrg(orgId: string): Promise<TrackLabel[]>;
+  createTrackLabel(t: InsertTrackLabel): Promise<TrackLabel>;
+  deleteTrackLabel(id: string): Promise<void>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -238,6 +243,19 @@ export class DatabaseStorage implements IStorage {
   async updateExportJob(id: string, data: Partial<InsertExportJob>): Promise<ExportJob> {
     const [result] = await db.update(exportJobs).set(data).where(eq(exportJobs.id, id)).returning();
     return result;
+  }
+
+  async getTrackLabelsByOrg(orgId: string): Promise<TrackLabel[]> {
+    return db.select().from(trackLabels).where(eq(trackLabels.orgId, orgId)).orderBy(trackLabels.name);
+  }
+
+  async createTrackLabel(t: InsertTrackLabel): Promise<TrackLabel> {
+    const [result] = await db.insert(trackLabels).values(t).returning();
+    return result;
+  }
+
+  async deleteTrackLabel(id: string): Promise<void> {
+    await db.delete(trackLabels).where(eq(trackLabels.id, id));
   }
 }
 

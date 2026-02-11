@@ -68,6 +68,10 @@ const humanReadableEvent = (event: EnrichedAuditEvent): string => {
       return `${actor} archived module${meta.title ? ` "${meta.title}"` : ""}`;
     case "CUSTOM_MODULE_NEW_VERSION":
       return `${actor} created new version of${meta.title ? ` "${meta.title}"` : " a module"}`;
+    case "TRACK_CREATED":
+      return `${actor} created track label${meta.trackName ? ` "${meta.trackName}"` : ""}`;
+    case "TRACK_DELETED":
+      return `${actor} deleted track label${meta.trackName ? ` "${meta.trackName}"` : ""}`;
     default:
       return `${actor} performed ${event.type.replace(/_/g, " ").toLowerCase()}`;
   }

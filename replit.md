@@ -96,3 +96,10 @@ Protocol4 Compliance is a multi-tenant SaaS web app for dental offices providing
   - Detail dialog showing each user's assigned modules with status
   - Search/filter by name, email, or job function
   - API: GET /api/training/tracker
+- Added custom track labels for Module Builder:
+  - Admins can create/delete custom track labels via Manage Tracks dialog
+  - Track labels stored per-org in track_labels table
+  - Custom tracks appear in module create/edit dropdowns alongside built-in tracks (HIPAA, OSHA, Custom)
+  - Module Builder groups and sorts modules by track
+  - API: GET/POST /api/builder/tracks, DELETE /api/builder/tracks/:id
+  - Audit events: TRACK_CREATED, TRACK_DELETED

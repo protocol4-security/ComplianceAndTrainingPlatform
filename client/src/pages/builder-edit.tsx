@@ -26,6 +26,13 @@ import type { ModuleTemplate, QuizQuestion } from "@shared/schema";
 
 type QuestionForm = z.infer<typeof createQuizQuestionSchema>;
 
+interface TrackLabel {
+  id: string;
+  name: string;
+  orgId: string;
+  createdAt: string;
+}
+
 interface BuilderData {
   module: ModuleTemplate;
   questions: QuizQuestion[];
@@ -49,6 +56,9 @@ export default function BuilderEditPage() {
   const { data, isLoading } = useQuery<BuilderData>({
     queryKey: ["/api/builder/modules", moduleId],
   });
+
+  const { data: customTracks } = useQuery<TrackLabel[]>({ queryKey: ["/api/builder/tracks"] });
+  const allTrackOptions = ["HIPAA", "OSHA", "CUSTOM", ...(customTracks?.map(t => t.name) || [])];
 
   const questionForm = useForm<QuestionForm>({
     resolver: zodResolver(createQuizQuestionSchema),
@@ -168,7 +178,8 @@ export default function BuilderEditPage() {
   const trackLabel = (t: string) => {
     if (t === "HIPAA") return "HIPAA";
     if (t === "OSHA") return "OSHA";
-    return "Custom";
+    if (t === "CUSTOM") return "Custom";
+    return t;
   };
 
   return (
@@ -275,9 +286,9 @@ export default function BuilderEditPage() {
                     <Select value={trackDraft} onValueChange={setTrackDraft}>
                       <SelectTrigger data-testid="select-edit-track"><SelectValue /></SelectTrigger>
                       <SelectContent>
-                        <SelectItem value="HIPAA">HIPAA</SelectItem>
-                        <SelectItem value="OSHA">OSHA</SelectItem>
-                        <SelectItem value="CUSTOM">Custom</SelectItem>
+                        {allTrackOptions.map(t => (
+                          <SelectItem key={t} value={t}>{t === "CUSTOM" ? "Custom" : t}</SelectItem>
+                        ))}
                       </SelectContent>
                     </Select>
                   </div>
