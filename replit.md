@@ -74,6 +74,11 @@ Protocol4 Compliance is a multi-tenant SaaS web app for dental offices providing
 - Added assign training by job role: POST /api/assignments/by-role endpoint + UI dialog
 - Added password reset: admin can reset staff passwords, users can change their own password
 - Added Settings page (/app/settings) with self-service password change
+- Added My Certificates page (/app/certificates) for all users to view earned certs by year with printable certificates
+- Audit log now shows who performed each action with human-readable event descriptions
+- Training logs (records page) sorted/grouped by year
+- Staff (non-admin) training catalog shows only assigned trainings with completed/not-completed status
+- New API endpoints: GET /api/my-certificates, GET /api/my-training
 - Added Custom Module Builder: create, edit, publish, archive, and version custom training modules
   - Accessible to OWNER, OFFICE_ADMIN, COMPLIANCE_OFFICER roles
   - Draft modules editable (content + quiz questions), published modules immutable

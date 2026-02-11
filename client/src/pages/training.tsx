@@ -5,7 +5,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { assignTrainingSchema, assignByRoleSchema } from "@shared/schema";
 import { z } from "zod";
 import { Link } from "wouter";
-import { Card, CardContent, CardHeader } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -15,7 +15,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
-import { BookOpen, Clock, ArrowRight, Loader2, Send, Users } from "lucide-react";
+import { BookOpen, Clock, ArrowRight, Loader2, Send, Users, CheckCircle } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest } from "@/lib/queryClient";
 import { useAuth } from "@/lib/auth";
@@ -23,6 +23,17 @@ import type { ModuleTemplate, User } from "@shared/schema";
 
 type AssignForm = z.infer<typeof assignTrainingSchema>;
 type AssignByRoleForm = z.infer<typeof assignByRoleSchema>;
+
+interface MyTraining {
+  id: string;
+  moduleId: string;
+  moduleTitle: string;
+  moduleTrack: string;
+  estMinutes: number;
+  version: number;
+  status: string;
+  dueDate: string | null;
+}
 
 export default function TrainingPage() {
   const { toast } = useToast();
@@ -34,6 +45,7 @@ export default function TrainingPage() {
 
   const { data: modules, isLoading } = useQuery<ModuleTemplate[]>({ queryKey: ["/api/modules"] });
   const { data: staff } = useQuery<User[]>({ queryKey: ["/api/staff"], enabled: isAdmin });
+  const { data: myTraining } = useQuery<MyTraining[]>({ queryKey: ["/api/my-training"], enabled: !isAdmin });
 
   const form = useForm<AssignForm>({
     resolver: zodResolver(assignTrainingSchema),
@@ -81,9 +93,6 @@ export default function TrainingPage() {
     },
   });
 
-  const hipaaModules = modules?.filter((m) => m.track === "HIPAA") || [];
-  const oshaModules = modules?.filter((m) => m.track === "OSHA") || [];
-
   const jobRoleCounts = staff?.filter((s) => s.isActive).reduce((acc, s) => {
     const job = s.jobFunction || "Unknown";
     acc[job] = (acc[job] || 0) + 1;
@@ -100,6 +109,109 @@ export default function TrainingPage() {
       </div>
     );
   }
+
+  if (!isAdmin && myTraining) {
+    const hipaaTraining = myTraining.filter((t) => t.moduleTrack === "HIPAA");
+    const oshaTraining = myTraining.filter((t) => t.moduleTrack === "OSHA");
+    const completedCount = myTraining.filter((t) => t.status === "COMPLETED").length;
+
+    const StaffModuleCard = ({ training }: { training: MyTraining }) => {
+      const isCompleted = training.status === "COMPLETED";
+      return (
+        <Card className={isCompleted ? "" : "hover-elevate"} data-testid={`card-module-${training.moduleId}`}>
+          <CardContent className="p-6">
+            <div className="mb-3 flex items-center justify-between gap-2">
+              <Badge variant={training.moduleTrack === "HIPAA" ? "default" : "secondary"}>
+                {training.moduleTrack}
+              </Badge>
+              <div className="flex items-center gap-2">
+                {isCompleted && (
+                  <Badge variant="outline" className="text-xs" data-testid={`badge-completed-${training.moduleId}`}>
+                    <CheckCircle className="mr-1 h-3 w-3 text-green-600 dark:text-green-400" />
+                    Completed
+                  </Badge>
+                )}
+                <span className="flex items-center gap-1 text-xs text-muted-foreground">
+                  <Clock className="h-3 w-3" />
+                  {training.estMinutes} min
+                </span>
+              </div>
+            </div>
+            <h3 className="mb-2 font-semibold">{training.moduleTitle}</h3>
+            <p className="mb-4 text-sm text-muted-foreground line-clamp-2">
+              Version {training.version}
+              {training.dueDate && !isCompleted && (
+                <> &middot; Due {new Date(training.dueDate).toLocaleDateString()}</>
+              )}
+            </p>
+            <Link href={`/app/training/${training.moduleId}`}>
+              <Button
+                variant={isCompleted ? "outline" : "default"}
+                size="sm"
+                className="w-full"
+                data-testid={`button-view-module-${training.moduleId}`}
+              >
+                {isCompleted ? "Review" : "Start Training"}
+                <ArrowRight className="ml-2 h-3 w-3" />
+              </Button>
+            </Link>
+          </CardContent>
+        </Card>
+      );
+    };
+
+    return (
+      <div className="space-y-6 p-6">
+        <div>
+          <h1 className="text-2xl font-bold" data-testid="text-training-title">My Training</h1>
+          <p className="text-muted-foreground">
+            {completedCount} of {myTraining.length} training{myTraining.length !== 1 ? "s" : ""} completed
+          </p>
+        </div>
+
+        {myTraining.length === 0 ? (
+          <Card>
+            <CardContent className="flex flex-col items-center py-12 text-center">
+              <BookOpen className="mb-2 h-8 w-8 text-muted-foreground opacity-50" />
+              <p className="text-sm text-muted-foreground">No training assigned yet. Check back later for new assignments.</p>
+            </CardContent>
+          </Card>
+        ) : (
+          <Tabs defaultValue="hipaa">
+            <TabsList>
+              <TabsTrigger value="hipaa" data-testid="tab-hipaa">HIPAA ({hipaaTraining.length})</TabsTrigger>
+              <TabsTrigger value="osha" data-testid="tab-osha">OSHA ({oshaTraining.length})</TabsTrigger>
+            </TabsList>
+            <TabsContent value="hipaa" className="mt-4">
+              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                {hipaaTraining.map((t) => <StaffModuleCard key={t.id} training={t} />)}
+              </div>
+              {hipaaTraining.length === 0 && (
+                <div className="flex flex-col items-center py-12 text-center">
+                  <BookOpen className="mb-2 h-8 w-8 text-muted-foreground opacity-50" />
+                  <p className="text-sm text-muted-foreground">No HIPAA training assigned</p>
+                </div>
+              )}
+            </TabsContent>
+            <TabsContent value="osha" className="mt-4">
+              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                {oshaTraining.map((t) => <StaffModuleCard key={t.id} training={t} />)}
+              </div>
+              {oshaTraining.length === 0 && (
+                <div className="flex flex-col items-center py-12 text-center">
+                  <BookOpen className="mb-2 h-8 w-8 text-muted-foreground opacity-50" />
+                  <p className="text-sm text-muted-foreground">No OSHA training assigned</p>
+                </div>
+              )}
+            </TabsContent>
+          </Tabs>
+        )}
+      </div>
+    );
+  }
+
+  const hipaaModules = modules?.filter((m) => m.track === "HIPAA") || [];
+  const oshaModules = modules?.filter((m) => m.track === "OSHA") || [];
 
   const ModuleCard = ({ mod }: { mod: ModuleTemplate }) => (
     <Card className="hover-elevate" data-testid={`card-module-${mod.id}`}>

@@ -1103,7 +1103,52 @@ export async function registerRoutes(
   // Audit log
   app.get("/api/audit-log", requireRole("OWNER", "OFFICE_ADMIN", "COMPLIANCE_OFFICER"), async (req, res) => {
     const events = await storage.getAuditEventsByOrg(req.session.orgId!);
-    res.json(events);
+    const staff = await storage.getUsersByOrg(req.session.orgId!);
+    const enriched = events.map((e) => {
+      const actor = staff.find((s) => s.id === e.actorUserId);
+      return { ...e, actorName: actor?.name || "System" };
+    });
+    res.json(enriched);
+  });
+
+  // My certificates (for any authenticated user)
+  app.get("/api/my-certificates", requireAuth, async (req, res) => {
+    const certs = await storage.getCertificatesByUser(req.session.userId!);
+    const modules = await storage.getAllModules();
+    const user = await storage.getUser(req.session.userId!);
+    const org = await storage.getOrganization(req.session.orgId!);
+    const enriched = certs.map((c) => {
+      const mod = modules.find((m) => m.id === c.moduleTemplateId);
+      return {
+        ...c,
+        moduleName: mod?.title || "Unknown",
+        moduleTrack: mod?.track || "",
+        userName: user?.name || "Unknown",
+        orgName: org?.name || "Unknown",
+        issuedAt: c.issuedAt.toISOString(),
+      };
+    });
+    res.json(enriched);
+  });
+
+  // Staff training view - assigned modules with completion status
+  app.get("/api/my-training", requireAuth, async (req, res) => {
+    const assignments = await storage.getAssignmentsByUser(req.session.userId!);
+    const modules = await storage.getAllModules();
+    const result = assignments.map((a) => {
+      const mod = modules.find((m) => m.id === a.moduleTemplateId);
+      return {
+        id: a.id,
+        moduleId: a.moduleTemplateId,
+        moduleTitle: mod?.title || "Unknown",
+        moduleTrack: mod?.track || "",
+        estMinutes: mod?.estMinutes || 0,
+        version: mod?.version || 1,
+        status: a.status,
+        dueDate: a.dueDate ? a.dueDate.toISOString() : null,
+      };
+    });
+    res.json(result);
   });
 
   // Reminders

@@ -14,6 +14,7 @@ import {
   Sun,
   Settings,
   Wrench,
+  Award,
 } from "lucide-react";
 import {
   Sidebar,
@@ -36,9 +37,10 @@ import { useQuery } from "@tanstack/react-query";
 
 const mainNav = [
   { title: "Dashboard", url: "/app", icon: LayoutDashboard, testId: "link-dashboard" },
-  { title: "Organization", url: "/app/org", icon: Building2, testId: "link-organization" },
-  { title: "Staff", url: "/app/staff", icon: Users, testId: "link-staff" },
+  { title: "Organization", url: "/app/org", icon: Building2, testId: "link-organization", adminOnly: true },
+  { title: "Staff", url: "/app/staff", icon: Users, testId: "link-staff", adminOnly: true },
   { title: "Training", url: "/app/training", icon: BookOpen, testId: "link-training" },
+  { title: "My Certificates", url: "/app/certificates", icon: Award, testId: "link-certificates" },
 ];
 
 const complianceNav = [
@@ -99,7 +101,7 @@ export function AppSidebar() {
           <SidebarGroupContent>
             <SidebarMenu>
               {mainNav.map((item) => {
-                if (!isAdmin && (item.url === "/app/org" || item.url === "/app/staff")) return null;
+                if ((item as any).adminOnly && !isAdmin) return null;
                 return (
                   <SidebarMenuItem key={item.title}>
                     <SidebarMenuButton asChild isActive={isActive(item.url)}>

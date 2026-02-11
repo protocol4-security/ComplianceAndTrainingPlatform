@@ -5,8 +5,12 @@ import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Shield, Search } from "lucide-react";
+import { Shield, Search, User } from "lucide-react";
 import type { AuditEvent } from "@shared/schema";
+
+interface EnrichedAuditEvent extends AuditEvent {
+  actorName: string;
+}
 
 const eventColor = (type: string) => {
   if (type.includes("LOGIN")) return "default";
@@ -16,13 +20,57 @@ const eventColor = (type: string) => {
   return "outline";
 };
 
+const humanReadableEvent = (event: EnrichedAuditEvent): string => {
+  const meta = (event.metadata || {}) as Record<string, any>;
+  const actor = event.actorName;
+  switch (event.type) {
+    case "USER_LOGIN":
+      return `${actor} logged in`;
+    case "USER_LOGOUT":
+      return `${actor} logged out`;
+    case "ORGANIZATION_CREATED":
+      return meta.orgName ? `${actor} created organization "${meta.orgName}"` : `${actor} created an organization`;
+    case "STAFF_ADDED":
+      return `${actor} added staff member${meta.name ? ` "${meta.name}"` : ""}`;
+    case "STAFF_UPDATED":
+      return `${actor} updated staff member${meta.name ? ` "${meta.name}"` : ""}`;
+    case "STAFF_DEACTIVATED":
+      return `${actor} deactivated${meta.name ? ` "${meta.name}"` : " a staff member"}`;
+    case "STAFF_REACTIVATED":
+      return `${actor} reactivated${meta.name ? ` "${meta.name}"` : " a staff member"}`;
+    case "PASSWORD_RESET":
+      return `${actor} reset password${meta.targetName ? ` for "${meta.targetName}"` : meta.name ? ` for "${meta.name}"` : ""}`;
+    case "PASSWORD_CHANGED":
+      return `${actor} changed their password`;
+    case "TRAINING_ASSIGNED":
+      return `${actor} assigned${meta.module ? ` "${meta.module}"` : ""} training`;
+    case "TRAINING_ASSIGNED_BY_ROLE":
+      return `${actor} assigned${meta.module ? ` "${meta.module}"` : " training"} to ${meta.jobFunction || "a"} role (${meta.assigned || 0} staff)`;
+    case "QUIZ_COMPLETED":
+      return `${actor} completed quiz${meta.module ? ` for "${meta.module}"` : ""} with score ${meta.score ?? 0}%`;
+    case "CERTIFICATE_GENERATED":
+      return `${actor} earned certificate${meta.module ? ` for "${meta.module}"` : ""}`;
+    case "EXPORT_REQUESTED":
+      return `${actor} requested an audit pack export`;
+    case "MODULE_CREATED":
+      return `${actor} created custom module${meta.title ? ` "${meta.title}"` : ""}`;
+    case "MODULE_PUBLISHED":
+      return `${actor} published module${meta.title ? ` "${meta.title}"` : ""}`;
+    case "MODULE_ARCHIVED":
+      return `${actor} archived module${meta.title ? ` "${meta.title}"` : ""}`;
+    default:
+      return `${actor} performed ${event.type.replace(/_/g, " ").toLowerCase()}`;
+  }
+};
+
 export default function AuditLogPage() {
   const [search, setSearch] = useState("");
-  const { data: events, isLoading } = useQuery<AuditEvent[]>({ queryKey: ["/api/audit-log"] });
+  const { data: events, isLoading } = useQuery<EnrichedAuditEvent[]>({ queryKey: ["/api/audit-log"] });
 
   const filtered = events?.filter((e) =>
     e.type.toLowerCase().includes(search.toLowerCase()) ||
-    JSON.stringify(e.metadata).toLowerCase().includes(search.toLowerCase())
+    e.actorName.toLowerCase().includes(search.toLowerCase()) ||
+    humanReadableEvent(e).toLowerCase().includes(search.toLowerCase())
   );
 
   if (isLoading) {
@@ -58,6 +106,7 @@ export default function AuditLogPage() {
             <TableHeader>
               <TableRow>
                 <TableHead>Event Type</TableHead>
+                <TableHead>Performed By</TableHead>
                 <TableHead>Details</TableHead>
                 <TableHead>Date & Time</TableHead>
               </TableRow>
@@ -70,19 +119,25 @@ export default function AuditLogPage() {
                       {event.type.replace(/_/g, " ")}
                     </Badge>
                   </TableCell>
+                  <TableCell>
+                    <div className="flex items-center gap-2">
+                      <User className="h-3.5 w-3.5 text-muted-foreground" />
+                      <span className="text-sm font-medium" data-testid={`text-actor-${event.id}`}>{event.actorName}</span>
+                    </div>
+                  </TableCell>
                   <TableCell className="max-w-md">
-                    <p className="truncate text-sm text-muted-foreground">
-                      {event.metadata ? JSON.stringify(event.metadata) : "-"}
+                    <p className="text-sm text-muted-foreground" data-testid={`text-details-${event.id}`}>
+                      {humanReadableEvent(event)}
                     </p>
                   </TableCell>
-                  <TableCell className="text-sm text-muted-foreground">
+                  <TableCell className="text-sm text-muted-foreground whitespace-nowrap">
                     {new Date(event.createdAt).toLocaleString()}
                   </TableCell>
                 </TableRow>
               ))}
               {(!filtered || filtered.length === 0) && (
                 <TableRow>
-                  <TableCell colSpan={3} className="py-12 text-center text-muted-foreground">
+                  <TableCell colSpan={4} className="py-12 text-center text-muted-foreground">
                     <Shield className="mx-auto mb-2 h-8 w-8 opacity-50" />
                     No audit events found
                   </TableCell>
