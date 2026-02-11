@@ -38,6 +38,8 @@ Protocol4 Compliance is a multi-tenant SaaS web app for dental offices providing
 - `/app/staff` - Staff management
 - `/app/training` - Training catalog (HIPAA + OSHA modules)
 - `/app/training/:moduleId` - Module content + quiz
+- `/app/builder` - Custom Module Builder (list/create custom modules)
+- `/app/builder/:moduleId` - Module editor (content, quiz questions, publish/version)
 - `/app/records` - Training logs + certificates
 - `/app/audit-log` - Audit event log
 - `/app/reminders` - Upcoming/overdue items
@@ -71,3 +73,11 @@ Protocol4 Compliance is a multi-tenant SaaS web app for dental offices providing
 - Added assign training by job role: POST /api/assignments/by-role endpoint + UI dialog
 - Added password reset: admin can reset staff passwords, users can change their own password
 - Added Settings page (/app/settings) with self-service password change
+- Added Custom Module Builder: create, edit, publish, archive, and version custom training modules
+  - Accessible to OWNER, OFFICE_ADMIN, COMPLIANCE_OFFICER roles
+  - Draft modules editable (content + quiz questions), published modules immutable
+  - Publish requires at least 5 quiz questions and content (10+ chars)
+  - Versioning: create new version from published/archived module, incrementing version number
+  - Published custom modules appear in training catalog alongside library modules
+  - API routes under /api/builder/modules and /api/builder/questions
+  - Module schema extended with orgId, source (LIBRARY/CUSTOM), moduleTrack, status (DRAFT/PUBLISHED/ARCHIVED), createdByUserId, publishedAt, updatedAt

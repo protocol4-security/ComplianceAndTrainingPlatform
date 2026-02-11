@@ -33,12 +33,19 @@ export const users = pgTable("users", {
 
 export const moduleTemplates = pgTable("module_templates", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  orgId: varchar("org_id"),
+  source: text("source").notNull().default("LIBRARY"),
+  moduleTrack: text("module_track").notNull().default("HIPAA"),
   track: trackEnum("track").notNull(),
   title: text("title").notNull(),
   version: text("version").notNull().default("1.0"),
   estMinutes: integer("est_minutes").notNull().default(30),
   contentMarkdown: text("content_markdown").notNull(),
   videoUrl: text("video_url"),
+  status: text("module_status").notNull().default("PUBLISHED"),
+  createdByUserId: varchar("created_by_user_id"),
+  publishedAt: timestamp("published_at"),
+  updatedAt: timestamp("updated_at").defaultNow(),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 
@@ -174,4 +181,34 @@ export const changePasswordSchema = z.object({
 
 export const resetPasswordSchema = z.object({
   newPassword: z.string().min(6, "Password must be at least 6 characters"),
+});
+
+export const createCustomModuleSchema = z.object({
+  title: z.string().min(2, "Title is required"),
+  moduleTrack: z.enum(["HIPAA", "OSHA", "CUSTOM"]),
+  estMinutes: z.number().min(1).max(480),
+  contentMarkdown: z.string().optional(),
+  videoUrl: z.string().optional(),
+});
+
+export const updateCustomModuleSchema = z.object({
+  title: z.string().min(2).optional(),
+  moduleTrack: z.enum(["HIPAA", "OSHA", "CUSTOM"]).optional(),
+  estMinutes: z.number().min(1).max(480).optional(),
+  contentMarkdown: z.string().optional(),
+  videoUrl: z.string().optional(),
+});
+
+export const createQuizQuestionSchema = z.object({
+  prompt: z.string().min(5, "Question is required"),
+  options: z.array(z.string().min(1)).min(4, "At least 4 options required"),
+  correctIndex: z.number().min(0),
+  explanation: z.string().optional(),
+});
+
+export const updateQuizQuestionSchema = z.object({
+  prompt: z.string().min(5).optional(),
+  options: z.array(z.string().min(1)).min(4).optional(),
+  correctIndex: z.number().min(0).optional(),
+  explanation: z.string().optional(),
 });

@@ -1,0 +1,105 @@
+ADD FEATURE: CUSTOM MODULE BUILDER (OFFICE-CREATED CONTENT + QUIZZES)
+
+We must allow organizations (dental offices) to create and manage their own training modules and the quiz associated with them. Keep the existing seeded “ModuleTemplate” catalog as “Library Modules,” but add a separate concept of “Custom Modules” owned by an organization.
+
+GOALS
+- Office admins/compliance officers can create/edit/publish custom modules (HIPAA or OSHA or “CUSTOM” track).
+- Staff can only view/complete modules that are published and assigned to them.
+- Each custom module has a quiz that the creator builds (MCQ). Passing generates certificates just like library modules.
+- Versioning: edits after publishing should create a new version or require “Create New Version” so audit records remain immutable.
+
+RBAC
+- OWNER / OFFICE_ADMIN / COMPLIANCE_OFFICER:
+  - Create, edit, publish/unpublish custom modules
+  - Create/edit quiz questions for custom modules
+- STAFF:
+  - Cannot see module builder
+  - Can only consume assigned published modules
+
+DATA MODEL CHANGES (Prisma)
+1) Replace module reference on Assignment/Certificate with a generic “TrainingModule” abstraction so assignments can target either Library Modules or Custom Modules.
+
+Option A (recommended): Single table with ownership + source
+- TrainingModule {
+    id,
+    orgId nullable (null = global library module, non-null = custom),
+    source ENUM('LIBRARY','CUSTOM'),
+    track ENUM('HIPAA','OSHA','CUSTOM'),
+    title,
+    version,
+    estMinutes,
+    contentMarkdown,
+    videoUrl?,
+    status ENUM('DRAFT','PUBLISHED','ARCHIVED'),
+    createdByUserId,
+    publishedAt?,
+    createdAt,
+    updatedAt
+  }
+- TrainingQuizQuestion {
+    id,
+    trainingModuleId,
+    prompt,
+    options(json string array),
+    correctIndex,
+    explanation?,
+    createdAt
+  }
+
+Then update:
+- Assignment: replace moduleTemplateId with trainingModuleId
+- Certificate: replace moduleTemplateId with trainingModuleId
+- Records/exports/dashboard should work for both library and custom modules.
+
+2) Add immutability/versioning rules
+- Once a module is PUBLISHED, do not allow direct edits to title/content/questions that would change what staff completed historically.
+- Provide a “Create New Version” action that:
+  - clones the module (version increments, status DRAFT)
+  - clones all quiz questions
+  - allows editing draft version
+  - publishing the new version does not modify old completions/certificates
+- Allow ARCHIVE to hide old versions from new assignments, but keep records.
+
+CUSTOM MODULE BUILDER UI
+Add pages:
+- /app/builder (list custom modules + create button)
+- /app/builder/new (create draft module: track, title, estMinutes)
+- /app/builder/[moduleId]/edit (edit content markdown + video URL)
+- /app/builder/[moduleId]/quiz (quiz builder)
+- /app/builder/[moduleId]/publish (publish flow + warnings about immutability)
+- /app/builder/[moduleId]/versions (list versions + “create new version”)
+
+Builder capabilities:
+- Markdown editor component for contentMarkdown (basic textarea is acceptable in v1, but structure code so a richer editor can be added).
+- Quiz builder:
+  - Add/edit/delete questions
+  - Each question: prompt, 4 options (minimum), correct answer selection, optional explanation
+  - Validate that quiz has at least 5 questions before publish
+- Preview mode for module and quiz exactly as staff will see it.
+
+ASSIGNMENTS
+- Admins can assign both library modules and custom modules.
+- Training catalog page should have tabs:
+  - “Library Modules” (global modules)
+  - “Custom Modules” (org-owned)
+- Assignments use the unified trainingModuleId and show module source badge.
+
+CERTIFICATES / RECORDS / EXPORTS
+- Certificates must display module title + version and show whether it’s a Custom or Library module.
+- Audit Export ZIP includes certificates for both module types.
+- Compliance dashboard risk scoring should include custom modules the same way as library modules.
+- Audit log should record module creation, publish, archive, and versioning events.
+
+SECURITY / MULTI-TENANCY
+- Enforce org scoping:
+  - org users can only manage modules where trainingModule.orgId == session.orgId
+  - library modules are readable by all orgs but not editable
+- Prevent IDOR by validating access on every builder route and API mutation.
+
+SEED DATA
+- Keep existing seeded library modules as TrainingModule with orgId = null and source = LIBRARY and status = PUBLISHED.
+- Add at least 1 seeded custom module for the demo org as DRAFT to demonstrate the builder.
+
+DELIVERABLE
+- Update schema, migrations, seed script, UI routes, and assignment/certificate flows to use the unified TrainingModule model.
+- Ensure staff training flow works for both module types without duplicated code paths.

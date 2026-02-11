@@ -1,4 +1,4 @@
-import { eq, and, desc, gte, lte, or, ne, sql, inArray } from "drizzle-orm";
+import { eq, and, desc, gte, lte, or, ne, sql, inArray, isNull } from "drizzle-orm";
 import { db } from "./db";
 import {
   organizations, users, moduleTemplates, quizQuestions,
@@ -28,9 +28,15 @@ export interface IStorage {
   getAllModules(): Promise<ModuleTemplate[]>;
   getModule(id: string): Promise<ModuleTemplate | undefined>;
   createModule(mod: InsertModuleTemplate): Promise<ModuleTemplate>;
+  updateModule(id: string, data: Partial<InsertModuleTemplate>): Promise<ModuleTemplate>;
+  getModulesByOrg(orgId: string): Promise<ModuleTemplate[]>;
+  getPublishedModulesForOrg(orgId: string): Promise<ModuleTemplate[]>;
 
   getQuestionsByModule(moduleId: string): Promise<QuizQuestion[]>;
+  getQuestion(id: string): Promise<QuizQuestion | undefined>;
   createQuizQuestion(q: InsertQuizQuestion): Promise<QuizQuestion>;
+  updateQuizQuestion(id: string, data: Partial<InsertQuizQuestion>): Promise<QuizQuestion>;
+  deleteQuizQuestion(id: string): Promise<void>;
 
   createAssignment(a: InsertAssignment): Promise<Assignment>;
   getAssignment(id: string): Promise<Assignment | undefined>;
@@ -95,7 +101,7 @@ export class DatabaseStorage implements IStorage {
   }
 
   async getAllModules(): Promise<ModuleTemplate[]> {
-    return db.select().from(moduleTemplates).orderBy(moduleTemplates.track, moduleTemplates.title);
+    return db.select().from(moduleTemplates).orderBy(moduleTemplates.title);
   }
 
   async getModule(id: string): Promise<ModuleTemplate | undefined> {
@@ -108,13 +114,49 @@ export class DatabaseStorage implements IStorage {
     return result;
   }
 
+  async updateModule(id: string, data: Partial<InsertModuleTemplate>): Promise<ModuleTemplate> {
+    const [result] = await db.update(moduleTemplates).set({ ...data, updatedAt: new Date() }).where(eq(moduleTemplates.id, id)).returning();
+    return result;
+  }
+
+  async getModulesByOrg(orgId: string): Promise<ModuleTemplate[]> {
+    return db.select().from(moduleTemplates)
+      .where(eq(moduleTemplates.orgId, orgId))
+      .orderBy(desc(moduleTemplates.createdAt));
+  }
+
+  async getPublishedModulesForOrg(orgId: string): Promise<ModuleTemplate[]> {
+    return db.select().from(moduleTemplates)
+      .where(
+        or(
+          and(isNull(moduleTemplates.orgId), eq(moduleTemplates.status, "PUBLISHED")),
+          and(eq(moduleTemplates.orgId, orgId), eq(moduleTemplates.status, "PUBLISHED"))
+        )
+      )
+      .orderBy(moduleTemplates.title);
+  }
+
   async getQuestionsByModule(moduleId: string): Promise<QuizQuestion[]> {
     return db.select().from(quizQuestions).where(eq(quizQuestions.moduleTemplateId, moduleId));
+  }
+
+  async getQuestion(id: string): Promise<QuizQuestion | undefined> {
+    const [result] = await db.select().from(quizQuestions).where(eq(quizQuestions.id, id));
+    return result;
   }
 
   async createQuizQuestion(q: InsertQuizQuestion): Promise<QuizQuestion> {
     const [result] = await db.insert(quizQuestions).values(q).returning();
     return result;
+  }
+
+  async updateQuizQuestion(id: string, data: Partial<InsertQuizQuestion>): Promise<QuizQuestion> {
+    const [result] = await db.update(quizQuestions).set(data).where(eq(quizQuestions.id, id)).returning();
+    return result;
+  }
+
+  async deleteQuizQuestion(id: string): Promise<void> {
+    await db.delete(quizQuestions).where(eq(quizQuestions.id, id));
   }
 
   async createAssignment(a: InsertAssignment): Promise<Assignment> {

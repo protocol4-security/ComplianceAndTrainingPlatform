@@ -313,7 +313,13 @@ export async function seedDatabase() {
   const createdModules: Record<string, string> = {};
 
   for (const mod of [...hipaaModules, ...oshaModules]) {
-    const created = await storage.createModule(mod);
+    const created = await storage.createModule({
+      ...mod,
+      moduleTrack: mod.track,
+      source: "LIBRARY",
+      status: "PUBLISHED",
+      publishedAt: new Date(),
+    });
     createdModules[mod.title] = created.id;
   }
 
@@ -396,6 +402,56 @@ export async function seedDatabase() {
         explanation: q.explanation,
       });
     }
+  }
+
+  const customModule = await storage.createModule({
+    track: "HIPAA" as const,
+    moduleTrack: "CUSTOM",
+    source: "CUSTOM",
+    status: "DRAFT",
+    orgId: org.id,
+    createdByUserId: owner.id,
+    title: "Office Emergency Procedures",
+    version: "1.0",
+    estMinutes: 20,
+    contentMarkdown: `<h2>Office Emergency Procedures</h2>
+<p>This custom training module covers emergency procedures specific to our dental practice.</p>
+<h3>Fire Safety</h3>
+<ul>
+<li>Know the location of all fire exits</li>
+<li>Know how to use fire extinguishers</li>
+<li>Follow the evacuation route posted in each operatory</li>
+</ul>
+<h3>Medical Emergencies</h3>
+<ul>
+<li>Know the location of the AED and emergency kit</li>
+<li>Call 911 immediately for life-threatening emergencies</li>
+<li>Document all incidents in the office incident log</li>
+</ul>
+<h3>Severe Weather</h3>
+<ul>
+<li>Move patients to interior rooms away from windows</li>
+<li>Monitor weather alerts via the office notification system</li>
+<li>Follow the shelter-in-place procedure for tornado warnings</li>
+</ul>`,
+  });
+
+  const customQuizQuestions = [
+    { prompt: "Where should you move patients during a tornado warning?", options: ["Outside the building", "Near windows for visibility", "Interior rooms away from windows", "The parking lot"], correctIndex: 2, explanation: "Patients should be moved to interior rooms away from windows." },
+    { prompt: "What is the first step in a life-threatening medical emergency?", options: ["Document in the incident log", "Call 911", "Notify the office manager", "Administer medication"], correctIndex: 1, explanation: "Call 911 immediately for life-threatening emergencies." },
+    { prompt: "What should you know about fire extinguishers?", options: ["They are decorative only", "How to use them", "They refill automatically", "Only managers can use them"], correctIndex: 1, explanation: "All staff should know how to use fire extinguishers." },
+    { prompt: "Where is the evacuation route posted?", options: ["On the website only", "In each operatory", "Only at the front desk", "In the break room only"], correctIndex: 1, explanation: "Evacuation routes are posted in each operatory." },
+    { prompt: "What must be documented after an incident?", options: ["Nothing is required", "Only serious injuries", "All incidents in the office incident log", "Only workers' compensation claims"], correctIndex: 2, explanation: "All incidents must be documented in the office incident log." },
+  ];
+
+  for (const q of customQuizQuestions) {
+    await storage.createQuizQuestion({
+      moduleTemplateId: customModule.id,
+      prompt: q.prompt,
+      options: q.options,
+      correctIndex: q.correctIndex,
+      explanation: q.explanation,
+    });
   }
 
   const allUsers = [owner, admin, compOfficer, staff1, staff2, staff3];

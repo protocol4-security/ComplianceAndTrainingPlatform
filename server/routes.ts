@@ -4,7 +4,7 @@ import session from "express-session";
 import bcrypt from "bcryptjs";
 import { storage } from "./storage";
 import { seedDatabase } from "./seed";
-import { loginSchema, signupSchema, inviteStaffSchema, assignTrainingSchema, assignByRoleSchema, changePasswordSchema, resetPasswordSchema } from "@shared/schema";
+import { loginSchema, signupSchema, inviteStaffSchema, assignTrainingSchema, assignByRoleSchema, changePasswordSchema, resetPasswordSchema, createCustomModuleSchema, updateCustomModuleSchema, createQuizQuestionSchema, updateQuizQuestionSchema } from "@shared/schema";
 import { z } from "zod";
 import connectPgSimple from "connect-pg-simple";
 import { pool } from "./db";
@@ -363,15 +363,28 @@ export async function registerRoutes(
     }
   });
 
-  // Module routes
+  // Module routes - returns published modules visible to the org
   app.get("/api/modules", requireAuth, async (req, res) => {
-    const modules = await storage.getAllModules();
+    const modules = await storage.getPublishedModulesForOrg(req.session.orgId!);
     res.json(modules);
   });
 
   app.get("/api/modules/:id", requireAuth, async (req, res) => {
     const mod = await storage.getModule(req.params.id);
     if (!mod) return res.status(404).json({ message: "Module not found" });
+
+    if (mod.source === "CUSTOM") {
+      if (mod.orgId !== req.session.orgId) {
+        return res.status(403).json({ message: "Access denied" });
+      }
+      if (mod.status !== "PUBLISHED") {
+        const user = await storage.getUser(req.session.userId!);
+        const isAdmin = user && (user.role === "OWNER" || user.role === "OFFICE_ADMIN" || user.role === "COMPLIANCE_OFFICER");
+        if (!isAdmin) {
+          return res.status(404).json({ message: "Module not found" });
+        }
+      }
+    }
 
     const questions = await storage.getQuestionsByModule(req.params.id);
     const assignment = await storage.getAssignmentByUserAndModule(req.session.userId!, req.params.id);
@@ -383,7 +396,6 @@ export async function registerRoutes(
       certificate = await storage.getCertificateByAssignment(assignment.id);
     }
 
-    // Shuffle questions for the quiz but don't send correct answers
     const shuffledQuestions = [...questions].sort(() => Math.random() - 0.5);
 
     res.json({
@@ -393,6 +405,271 @@ export async function registerRoutes(
       attempts,
       certificate,
     });
+  });
+
+  // Custom Module Builder routes
+  app.get("/api/builder/modules", requireRole("OWNER", "OFFICE_ADMIN", "COMPLIANCE_OFFICER"), async (req, res) => {
+    const modules = await storage.getModulesByOrg(req.session.orgId!);
+    res.json(modules);
+  });
+
+  app.get("/api/builder/modules/:id", requireRole("OWNER", "OFFICE_ADMIN", "COMPLIANCE_OFFICER"), async (req, res) => {
+    const mod = await storage.getModule(req.params.id);
+    if (!mod || mod.orgId !== req.session.orgId) {
+      return res.status(404).json({ message: "Module not found" });
+    }
+    const questions = await storage.getQuestionsByModule(req.params.id);
+    res.json({ module: mod, questions });
+  });
+
+  app.post("/api/builder/modules", requireRole("OWNER", "OFFICE_ADMIN", "COMPLIANCE_OFFICER"), async (req, res) => {
+    try {
+      const data = createCustomModuleSchema.parse(req.body);
+      const mod = await storage.createModule({
+        orgId: req.session.orgId!,
+        source: "CUSTOM",
+        track: data.moduleTrack === "OSHA" ? "OSHA" : "HIPAA",
+        moduleTrack: data.moduleTrack,
+        title: data.title,
+        version: "1.0",
+        estMinutes: data.estMinutes,
+        contentMarkdown: data.contentMarkdown || "",
+        videoUrl: data.videoUrl || null,
+        status: "DRAFT",
+        createdByUserId: req.session.userId!,
+      });
+
+      await storage.createAuditEvent({
+        orgId: req.session.orgId!,
+        actorUserId: req.session.userId!,
+        type: "CUSTOM_MODULE_CREATED",
+        metadata: { title: mod.title, moduleId: mod.id },
+      });
+
+      res.json(mod);
+    } catch (err: any) {
+      res.status(400).json({ message: err.message });
+    }
+  });
+
+  app.patch("/api/builder/modules/:id", requireRole("OWNER", "OFFICE_ADMIN", "COMPLIANCE_OFFICER"), async (req, res) => {
+    try {
+      const mod = await storage.getModule(req.params.id);
+      if (!mod || mod.orgId !== req.session.orgId) {
+        return res.status(404).json({ message: "Module not found" });
+      }
+      if (mod.source !== "CUSTOM") {
+        return res.status(403).json({ message: "Cannot edit library modules" });
+      }
+      if (mod.status === "PUBLISHED") {
+        return res.status(400).json({ message: "Cannot edit a published module. Create a new version first." });
+      }
+
+      const data = updateCustomModuleSchema.parse(req.body);
+      const updateData: Record<string, any> = {};
+      if (data.title !== undefined) updateData.title = data.title;
+      if (data.moduleTrack !== undefined) {
+        updateData.moduleTrack = data.moduleTrack;
+        updateData.track = data.moduleTrack === "OSHA" ? "OSHA" : "HIPAA";
+      }
+      if (data.estMinutes !== undefined) updateData.estMinutes = data.estMinutes;
+      if (data.contentMarkdown !== undefined) updateData.contentMarkdown = data.contentMarkdown;
+      if (data.videoUrl !== undefined) updateData.videoUrl = data.videoUrl;
+
+      const updated = await storage.updateModule(req.params.id, updateData);
+      res.json(updated);
+    } catch (err: any) {
+      res.status(400).json({ message: err.message });
+    }
+  });
+
+  app.post("/api/builder/modules/:id/publish", requireRole("OWNER", "OFFICE_ADMIN", "COMPLIANCE_OFFICER"), async (req, res) => {
+    try {
+      const mod = await storage.getModule(req.params.id);
+      if (!mod || mod.orgId !== req.session.orgId) {
+        return res.status(404).json({ message: "Module not found" });
+      }
+      if (mod.status === "PUBLISHED") {
+        return res.status(400).json({ message: "Module is already published" });
+      }
+
+      const questions = await storage.getQuestionsByModule(req.params.id);
+      if (questions.length < 5) {
+        return res.status(400).json({ message: "Module must have at least 5 quiz questions before publishing" });
+      }
+
+      if (!mod.contentMarkdown || mod.contentMarkdown.trim().length < 10) {
+        return res.status(400).json({ message: "Module must have content before publishing" });
+      }
+
+      const updated = await storage.updateModule(req.params.id, {
+        status: "PUBLISHED",
+        publishedAt: new Date(),
+      } as any);
+
+      await storage.createAuditEvent({
+        orgId: req.session.orgId!,
+        actorUserId: req.session.userId!,
+        type: "CUSTOM_MODULE_PUBLISHED",
+        metadata: { title: mod.title, moduleId: mod.id, version: mod.version },
+      });
+
+      res.json(updated);
+    } catch (err: any) {
+      res.status(400).json({ message: err.message });
+    }
+  });
+
+  app.post("/api/builder/modules/:id/unpublish", requireRole("OWNER", "OFFICE_ADMIN", "COMPLIANCE_OFFICER"), async (req, res) => {
+    try {
+      const mod = await storage.getModule(req.params.id);
+      if (!mod || mod.orgId !== req.session.orgId) {
+        return res.status(404).json({ message: "Module not found" });
+      }
+      if (mod.status !== "PUBLISHED") {
+        return res.status(400).json({ message: "Module is not published" });
+      }
+
+      const updated = await storage.updateModule(req.params.id, { status: "ARCHIVED" } as any);
+
+      await storage.createAuditEvent({
+        orgId: req.session.orgId!,
+        actorUserId: req.session.userId!,
+        type: "CUSTOM_MODULE_ARCHIVED",
+        metadata: { title: mod.title, moduleId: mod.id },
+      });
+
+      res.json(updated);
+    } catch (err: any) {
+      res.status(400).json({ message: err.message });
+    }
+  });
+
+  app.post("/api/builder/modules/:id/new-version", requireRole("OWNER", "OFFICE_ADMIN", "COMPLIANCE_OFFICER"), async (req, res) => {
+    try {
+      const mod = await storage.getModule(req.params.id);
+      if (!mod || mod.orgId !== req.session.orgId) {
+        return res.status(404).json({ message: "Module not found" });
+      }
+      if (mod.status !== "PUBLISHED" && mod.status !== "ARCHIVED") {
+        return res.status(400).json({ message: "Can only create new version from published or archived modules" });
+      }
+
+      const currentVersion = parseFloat(mod.version) || 1.0;
+      const newVersion = (currentVersion + 1.0).toFixed(1);
+
+      const newMod = await storage.createModule({
+        orgId: mod.orgId!,
+        source: "CUSTOM",
+        track: mod.track,
+        moduleTrack: mod.moduleTrack,
+        title: mod.title,
+        version: newVersion,
+        estMinutes: mod.estMinutes,
+        contentMarkdown: mod.contentMarkdown,
+        videoUrl: mod.videoUrl,
+        status: "DRAFT",
+        createdByUserId: req.session.userId!,
+      });
+
+      const questions = await storage.getQuestionsByModule(req.params.id);
+      for (const q of questions) {
+        await storage.createQuizQuestion({
+          moduleTemplateId: newMod.id,
+          prompt: q.prompt,
+          options: q.options,
+          correctIndex: q.correctIndex,
+          explanation: q.explanation,
+        });
+      }
+
+      await storage.createAuditEvent({
+        orgId: req.session.orgId!,
+        actorUserId: req.session.userId!,
+        type: "CUSTOM_MODULE_NEW_VERSION",
+        metadata: { title: mod.title, oldVersion: mod.version, newVersion, newModuleId: newMod.id },
+      });
+
+      res.json(newMod);
+    } catch (err: any) {
+      res.status(400).json({ message: err.message });
+    }
+  });
+
+  // Quiz question CRUD for builder
+  app.post("/api/builder/modules/:id/questions", requireRole("OWNER", "OFFICE_ADMIN", "COMPLIANCE_OFFICER"), async (req, res) => {
+    try {
+      const mod = await storage.getModule(req.params.id);
+      if (!mod || mod.orgId !== req.session.orgId) {
+        return res.status(404).json({ message: "Module not found" });
+      }
+      if (mod.status === "PUBLISHED") {
+        return res.status(400).json({ message: "Cannot add questions to a published module" });
+      }
+
+      const data = createQuizQuestionSchema.parse(req.body);
+      const question = await storage.createQuizQuestion({
+        moduleTemplateId: req.params.id,
+        prompt: data.prompt,
+        options: data.options,
+        correctIndex: data.correctIndex,
+        explanation: data.explanation,
+      });
+      res.json(question);
+    } catch (err: any) {
+      res.status(400).json({ message: err.message });
+    }
+  });
+
+  app.patch("/api/builder/questions/:id", requireRole("OWNER", "OFFICE_ADMIN", "COMPLIANCE_OFFICER"), async (req, res) => {
+    try {
+      const question = await storage.getQuestion(req.params.id);
+      if (!question) {
+        return res.status(404).json({ message: "Question not found" });
+      }
+
+      const mod = await storage.getModule(question.moduleTemplateId);
+      if (!mod || mod.orgId !== req.session.orgId) {
+        return res.status(403).json({ message: "Access denied" });
+      }
+      if (mod.status === "PUBLISHED") {
+        return res.status(400).json({ message: "Cannot edit questions on a published module" });
+      }
+
+      const data = updateQuizQuestionSchema.parse(req.body);
+      const updated = await storage.updateQuizQuestion(req.params.id, data);
+      res.json(updated);
+    } catch (err: any) {
+      res.status(400).json({ message: err.message });
+    }
+  });
+
+  app.delete("/api/builder/questions/:questionId", requireRole("OWNER", "OFFICE_ADMIN", "COMPLIANCE_OFFICER"), async (req, res) => {
+    try {
+      const { moduleId } = req.query;
+      if (!moduleId || typeof moduleId !== "string") {
+        return res.status(400).json({ message: "moduleId query parameter required" });
+      }
+
+      const mod = await storage.getModule(moduleId);
+      if (!mod || mod.orgId !== req.session.orgId) {
+        return res.status(403).json({ message: "Access denied" });
+      }
+      if (mod.status === "PUBLISHED") {
+        return res.status(400).json({ message: "Cannot delete questions from a published module" });
+      }
+
+      const questions = await storage.getQuestionsByModule(moduleId);
+      const question = questions.find(q => q.id === req.params.questionId);
+      if (!question) {
+        return res.status(404).json({ message: "Question not found" });
+      }
+
+      await storage.deleteQuizQuestion(req.params.questionId);
+      res.json({ ok: true });
+    } catch (err: any) {
+      res.status(400).json({ message: err.message });
+    }
   });
 
   // Assignment routes

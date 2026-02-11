@@ -23,6 +23,8 @@ import RemindersPage from "@/pages/reminders";
 import ExportsPage from "@/pages/exports";
 import BillingPage from "@/pages/billing";
 import SettingsPage from "@/pages/settings";
+import BuilderPage from "@/pages/builder";
+import BuilderEditPage from "@/pages/builder-edit";
 import NotFound from "@/pages/not-found";
 
 function ProtectedRoute({ component: Component }: { component: React.ComponentType<any> }) {
@@ -80,6 +82,8 @@ function Router() {
       <Route path="/app/audit-log">{() => <ProtectedRoute component={AuditLogPage} />}</Route>
       <Route path="/app/reminders">{() => <ProtectedRoute component={RemindersPage} />}</Route>
       <Route path="/app/exports">{() => <ProtectedRoute component={ExportsPage} />}</Route>
+      <Route path="/app/builder">{() => <ProtectedRoute component={BuilderPage} />}</Route>
+      <Route path="/app/builder/:moduleId">{() => <ProtectedRoute component={BuilderEditPage} />}</Route>
       <Route path="/app/settings">{() => <ProtectedRoute component={SettingsPage} />}</Route>
       <Route path="/app/billing">{() => <ProtectedRoute component={BillingPage} />}</Route>
       <Route component={NotFound} />
