@@ -1,16 +1,27 @@
-import { useMemo } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { useParams, useLocation, Link } from "wouter";
-import { Card, CardContent, CardHeader } from "@/components/ui/card";
+import { useMemo, useState, useEffect } from "react";
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useParams, useLocation } from "wouter";
+import { useForm } from "react-hook-form";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { resetPasswordSchema } from "@shared/schema";
+import { z } from "zod";
+import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Separator } from "@/components/ui/separator";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
 import {
   ArrowLeft, Mail, Briefcase, CalendarDays, Award,
-  BookOpen, CheckCircle, Shield, Clock,
+  BookOpen, CheckCircle, Clock, Pencil, KeyRound,
+  UserX, UserCheck, Loader2,
 } from "lucide-react";
+import { useToast } from "@/hooks/use-toast";
+import { apiRequest } from "@/lib/queryClient";
 import type { User, Certificate } from "@shared/schema";
 
 interface EnrichedCertificate extends Certificate {
@@ -25,9 +36,26 @@ interface StaffDetailData {
   completedCount: number;
 }
 
+type ResetPasswordForm = z.infer<typeof resetPasswordSchema>;
+
+const editUserSchema = z.object({
+  name: z.string().min(1, "Name is required"),
+  email: z.string().email("Valid email required"),
+  role: z.string().min(1),
+  jobFunction: z.string().min(1),
+  hireDate: z.string().optional(),
+});
+
+type EditUserForm = z.infer<typeof editUserSchema>;
+
 export default function StaffDetailPage() {
   const { staffId } = useParams<{ staffId: string }>();
   const [, navigate] = useLocation();
+  const { toast } = useToast();
+  const queryClient = useQueryClient();
+
+  const [editOpen, setEditOpen] = useState(false);
+  const [resetOpen, setResetOpen] = useState(false);
 
   const { data, isLoading } = useQuery<StaffDetailData>({
     queryKey: ["/api/staff", staffId, "detail"],
@@ -35,6 +63,79 @@ export default function StaffDetailPage() {
       const res = await fetch(`/api/staff/${staffId}/detail`, { credentials: "include" });
       if (!res.ok) throw new Error("Failed to load staff member");
       return res.json();
+    },
+  });
+
+  const editForm = useForm<EditUserForm>({
+    resolver: zodResolver(editUserSchema),
+    defaultValues: { name: "", email: "", role: "STAFF", jobFunction: "Assistant", hireDate: "" },
+  });
+
+  const resetForm = useForm<ResetPasswordForm>({
+    resolver: zodResolver(resetPasswordSchema),
+    defaultValues: { newPassword: "" },
+  });
+
+  useEffect(() => {
+    if (data?.user) {
+      editForm.reset({
+        name: data.user.name,
+        email: data.user.email,
+        role: data.user.role || "STAFF",
+        jobFunction: data.user.jobFunction || "Assistant",
+        hireDate: data.user.hireDate ? new Date(data.user.hireDate).toISOString().split("T")[0] : "",
+      });
+    }
+  }, [data?.user, editForm]);
+
+  const editMutation = useMutation({
+    mutationFn: async (formData: EditUserForm) => {
+      await apiRequest("PATCH", `/api/staff/${staffId}`, formData);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/staff", staffId, "detail"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/staff"] });
+      setEditOpen(false);
+      toast({ title: "Staff member updated" });
+    },
+    onError: (err: any) => {
+      toast({ variant: "destructive", title: "Update failed", description: err.message });
+    },
+  });
+
+  const resetPasswordMutation = useMutation({
+    mutationFn: async (formData: ResetPasswordForm) => {
+      await apiRequest("POST", `/api/staff/${staffId}/reset-password`, formData);
+    },
+    onSuccess: () => {
+      setResetOpen(false);
+      resetForm.reset();
+      toast({ title: "Password reset successfully" });
+    },
+    onError: (err: any) => {
+      toast({ variant: "destructive", title: "Reset failed", description: err.message });
+    },
+  });
+
+  const deactivateMutation = useMutation({
+    mutationFn: async () => {
+      await apiRequest("PATCH", `/api/staff/${staffId}/deactivate`);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/staff", staffId, "detail"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/staff"] });
+      toast({ title: "Staff member deactivated" });
+    },
+  });
+
+  const reactivateMutation = useMutation({
+    mutationFn: async () => {
+      await apiRequest("PATCH", `/api/staff/${staffId}/reactivate`);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/staff", staffId, "detail"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/staff"] });
+      toast({ title: "Staff member reactivated" });
     },
   });
 
@@ -96,11 +197,44 @@ export default function StaffDetailPage() {
 
   return (
     <div className="mx-auto max-w-4xl space-y-6 p-6">
-      <div className="flex items-center gap-3">
-        <Button variant="ghost" size="icon" onClick={() => navigate("/app/staff")} data-testid="button-back-staff">
-          <ArrowLeft className="h-4 w-4" />
-        </Button>
-        <h1 className="text-2xl font-bold" data-testid="text-staff-detail-title">Staff Member</h1>
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div className="flex items-center gap-3">
+          <Button variant="ghost" size="icon" onClick={() => navigate("/app/staff")} data-testid="button-back-staff">
+            <ArrowLeft className="h-4 w-4" />
+          </Button>
+          <h1 className="text-2xl font-bold" data-testid="text-staff-detail-title">Staff Member</h1>
+        </div>
+        <div className="flex items-center gap-2">
+          <Button variant="outline" onClick={() => setEditOpen(true)} data-testid="button-edit-staff">
+            <Pencil className="mr-2 h-4 w-4" />
+            Edit
+          </Button>
+          <Button variant="outline" onClick={() => { resetForm.reset({ newPassword: "" }); setResetOpen(true); }} data-testid="button-reset-password">
+            <KeyRound className="mr-2 h-4 w-4" />
+            Reset Password
+          </Button>
+          {user.isActive ? (
+            <Button
+              variant="outline"
+              onClick={() => deactivateMutation.mutate()}
+              disabled={deactivateMutation.isPending}
+              data-testid="button-deactivate-staff"
+            >
+              {deactivateMutation.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <UserX className="mr-2 h-4 w-4" />}
+              Deactivate
+            </Button>
+          ) : (
+            <Button
+              variant="outline"
+              onClick={() => reactivateMutation.mutate()}
+              disabled={reactivateMutation.isPending}
+              data-testid="button-reactivate-staff"
+            >
+              {reactivateMutation.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <UserCheck className="mr-2 h-4 w-4" />}
+              Reactivate
+            </Button>
+          )}
+        </div>
       </div>
 
       <Card data-testid="card-staff-info">
@@ -226,6 +360,126 @@ export default function StaffDetailPage() {
           ))
         )}
       </div>
+
+      <Dialog open={editOpen} onOpenChange={setEditOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Edit Staff Member</DialogTitle>
+            <DialogDescription>Update information for {user.name}.</DialogDescription>
+          </DialogHeader>
+          <div className="flex items-center gap-3 pb-2">
+            <Avatar className="h-10 w-10">
+              <AvatarFallback className="bg-primary/10 text-primary">{initials}</AvatarFallback>
+            </Avatar>
+            <div>
+              <p className="font-medium">{user.name}</p>
+              <p className="text-xs text-muted-foreground">
+                {user.isActive ? "Active" : "Inactive"} &middot; Joined {user.hireDate ? new Date(user.hireDate).toLocaleDateString() : "N/A"}
+              </p>
+            </div>
+          </div>
+          <Separator />
+          <Form {...editForm}>
+            <form onSubmit={editForm.handleSubmit((v) => editMutation.mutate(v))} className="space-y-4 pt-2">
+              <FormField control={editForm.control} name="name" render={({ field }) => (
+                <FormItem>
+                  <FormLabel>Full Name</FormLabel>
+                  <FormControl><Input {...field} data-testid="input-edit-name" /></FormControl>
+                  <FormMessage />
+                </FormItem>
+              )} />
+              <FormField control={editForm.control} name="email" render={({ field }) => (
+                <FormItem>
+                  <FormLabel>Email</FormLabel>
+                  <FormControl><Input {...field} data-testid="input-edit-email" /></FormControl>
+                  <FormMessage />
+                </FormItem>
+              )} />
+              <div className="grid grid-cols-2 gap-4">
+                <FormField control={editForm.control} name="role" render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Role</FormLabel>
+                    <Select onValueChange={field.onChange} value={field.value}>
+                      <FormControl><SelectTrigger data-testid="select-edit-role"><SelectValue /></SelectTrigger></FormControl>
+                      <SelectContent>
+                        <SelectItem value="STAFF">Staff</SelectItem>
+                        <SelectItem value="OFFICE_ADMIN">Office Admin</SelectItem>
+                        <SelectItem value="COMPLIANCE_OFFICER">Compliance Officer</SelectItem>
+                        <SelectItem value="OWNER">Owner</SelectItem>
+                      </SelectContent>
+                    </Select>
+                    <FormMessage />
+                  </FormItem>
+                )} />
+                <FormField control={editForm.control} name="jobFunction" render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Job Function</FormLabel>
+                    <Select onValueChange={field.onChange} value={field.value}>
+                      <FormControl><SelectTrigger data-testid="select-edit-job"><SelectValue /></SelectTrigger></FormControl>
+                      <SelectContent>
+                        <SelectItem value="Dentist">Dentist</SelectItem>
+                        <SelectItem value="Hygienist">Hygienist</SelectItem>
+                        <SelectItem value="Assistant">Assistant</SelectItem>
+                        <SelectItem value="Front Desk">Front Desk</SelectItem>
+                        <SelectItem value="Office Manager">Office Manager</SelectItem>
+                      </SelectContent>
+                    </Select>
+                    <FormMessage />
+                  </FormItem>
+                )} />
+              </div>
+              <FormField control={editForm.control} name="hireDate" render={({ field }) => (
+                <FormItem>
+                  <FormLabel>Hire Date</FormLabel>
+                  <FormControl><Input type="date" {...field} data-testid="input-edit-hire-date" /></FormControl>
+                  <FormMessage />
+                </FormItem>
+              )} />
+              <Button type="submit" className="w-full" disabled={editMutation.isPending} data-testid="button-submit-edit">
+                {editMutation.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                Save Changes
+              </Button>
+            </form>
+          </Form>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={resetOpen} onOpenChange={setResetOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Reset Password</DialogTitle>
+            <DialogDescription>Set a new temporary password for {user.name}.</DialogDescription>
+          </DialogHeader>
+          <div className="flex items-center gap-3 pb-2">
+            <Avatar className="h-10 w-10">
+              <AvatarFallback className="bg-primary/10 text-primary">{initials}</AvatarFallback>
+            </Avatar>
+            <div>
+              <p className="font-medium">{user.name}</p>
+              <p className="text-xs text-muted-foreground">{user.email}</p>
+            </div>
+          </div>
+          <Separator />
+          <Form {...resetForm}>
+            <form onSubmit={resetForm.handleSubmit((v) => resetPasswordMutation.mutate(v))} className="space-y-4 pt-2">
+              <FormField control={resetForm.control} name="newPassword" render={({ field }) => (
+                <FormItem>
+                  <FormLabel>New Password</FormLabel>
+                  <FormControl><Input type="password" {...field} data-testid="input-reset-password" /></FormControl>
+                  <FormMessage />
+                </FormItem>
+              )} />
+              <p className="text-xs text-muted-foreground">
+                The staff member will need to use this new password to log in. Consider sharing it securely and asking them to change it afterward.
+              </p>
+              <Button type="submit" className="w-full" disabled={resetPasswordMutation.isPending} data-testid="button-submit-reset">
+                {resetPasswordMutation.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                Reset Password
+              </Button>
+            </form>
+          </Form>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
