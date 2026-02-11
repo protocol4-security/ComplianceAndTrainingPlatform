@@ -44,6 +44,7 @@ export const moduleTemplates = pgTable("module_templates", {
   videoUrl: text("video_url"),
   status: text("module_status").notNull().default("PUBLISHED"),
   createdByUserId: varchar("created_by_user_id"),
+  assignAtHire: boolean("assign_at_hire").notNull().default(false),
   publishedAt: timestamp("published_at"),
   updatedAt: timestamp("updated_at").defaultNow(),
   createdAt: timestamp("created_at").defaultNow().notNull(),

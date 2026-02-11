@@ -281,6 +281,19 @@ export async function registerRoutes(
         metadata: { name: data.name, email: data.email, role: data.role },
       });
 
+      const assignAtHireModules = await storage.getAssignAtHireModules(req.session.orgId!);
+      const dueDate = new Date();
+      dueDate.setMonth(dueDate.getMonth() + 1);
+      for (const mod of assignAtHireModules) {
+        await storage.createAssignment({
+          orgId: req.session.orgId!,
+          userId: user.id,
+          moduleTemplateId: mod.id,
+          dueDate,
+          status: "NOT_STARTED",
+        });
+      }
+
       const { passwordHash: _, ...safeUser } = user;
       res.json(safeUser);
     } catch (err: any) {
@@ -624,6 +637,22 @@ export async function registerRoutes(
     } catch (err: any) {
       res.status(400).json({ message: err.message });
     }
+  });
+
+  app.patch("/api/modules/:id/assign-at-hire", requireRole("OWNER", "OFFICE_ADMIN", "COMPLIANCE_OFFICER"), async (req, res) => {
+    const mod = await storage.getModule(req.params.id);
+    if (!mod) {
+      return res.status(404).json({ message: "Module not found" });
+    }
+    if (mod.orgId && mod.orgId !== req.session.orgId) {
+      return res.status(404).json({ message: "Module not found" });
+    }
+    const { assignAtHire } = req.body;
+    if (typeof assignAtHire !== "boolean") {
+      return res.status(400).json({ message: "assignAtHire must be a boolean" });
+    }
+    const updated = await storage.updateModule(mod.id, { assignAtHire });
+    res.json(updated);
   });
 
   app.post("/api/builder/modules/:id/publish", requireRole("OWNER", "OFFICE_ADMIN", "COMPLIANCE_OFFICER"), async (req, res) => {

@@ -15,7 +15,9 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
-import { BookOpen, Clock, ArrowRight, Loader2, Send, Users, CheckCircle, Pencil } from "lucide-react";
+import { BookOpen, Clock, ArrowRight, Loader2, Send, Users, CheckCircle, Pencil, UserPlus } from "lucide-react";
+import { Switch } from "@/components/ui/switch";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useAuth } from "@/lib/auth";
@@ -81,6 +83,20 @@ export default function TrainingPage() {
   const [assignOpen, setAssignOpen] = useState(false);
   const [assignByRoleOpen, setAssignByRoleOpen] = useState(false);
   const isAdmin = user?.role === "OWNER" || user?.role === "OFFICE_ADMIN" || user?.role === "COMPLIANCE_OFFICER";
+
+  const assignAtHireMutation = useMutation({
+    mutationFn: async ({ moduleId, assignAtHire }: { moduleId: string; assignAtHire: boolean }) => {
+      const res = await apiRequest("PATCH", `/api/modules/${moduleId}/assign-at-hire`, { assignAtHire });
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/modules"] });
+      toast({ title: "Assign at hire setting updated" });
+    },
+    onError: (err: any) => {
+      toast({ variant: "destructive", title: "Failed to update", description: err.message });
+    },
+  });
 
   const cloneMutation = useMutation({
     mutationFn: async (moduleId: string) => {
@@ -300,6 +316,26 @@ export default function TrainingPage() {
         <p className="mb-4 text-sm text-muted-foreground line-clamp-2">
           Version {mod.version}
         </p>
+        {isAdmin && (
+          <div className="mb-3 flex items-center justify-between gap-2">
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <label className="flex cursor-pointer items-center gap-2 text-xs text-muted-foreground" data-testid={`label-assign-at-hire-${mod.id}`}>
+                  <UserPlus className="h-3 w-3" />
+                  Assign at hire
+                </label>
+              </TooltipTrigger>
+              <TooltipContent>
+                <p>Automatically assign this training to new staff when they are added</p>
+              </TooltipContent>
+            </Tooltip>
+            <Switch
+              checked={!!mod.assignAtHire}
+              onCheckedChange={(checked) => assignAtHireMutation.mutate({ moduleId: mod.id, assignAtHire: checked })}
+              data-testid={`switch-assign-at-hire-${mod.id}`}
+            />
+          </div>
+        )}
         <div className="flex gap-2">
           <Link href={`/app/training/${mod.id}`} className="flex-1">
             <Button variant="outline" size="sm" className="w-full" data-testid={`button-view-module-${mod.id}`}>

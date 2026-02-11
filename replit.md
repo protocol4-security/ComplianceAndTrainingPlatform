@@ -105,3 +105,19 @@ Protocol4 Compliance is a multi-tenant SaaS web app for dental offices providing
   - Module Builder groups and sorts modules by track
   - API: GET/POST /api/builder/tracks, DELETE /api/builder/tracks/:id
   - Audit events: TRACK_CREATED, TRACK_DELETED
+- Added Assign at Hire feature for training modules:
+  - Toggle on each module card in training catalog (admin view) to mark as auto-assign
+  - When new staff is added via POST /api/staff, all published modules with assignAtHire=true are automatically assigned
+  - Due date set to 1 month from hire date
+  - API: PATCH /api/modules/:id/assign-at-hire
+  - Module schema extended with assignAtHire boolean field
+- Added Compliance Tasks system for non-training compliance activities:
+  - 5 new tables: compliance_task_templates, compliance_task_instances, compliance_task_evidence, compliance_checklist_items, compliance_checklist_item_templates
+  - 8 seeded global templates (4 HIPAA, 4 OSHA) with automatic yearly instance generation
+  - Task list page (/app/tasks) with KPIs, filters by track/status/year, progress tracking
+  - Task detail page (/app/tasks/:taskId) with interactive checklist, evidence upload, status updates, notes
+  - Completion gating: tasks require all checklist items completed + required evidence uploaded
+  - Risk score integration: combined 60% training risk + 40% task risk
+  - Evidence file upload/download with path traversal protection
+  - API routes: GET/POST /api/tasks, GET/PATCH /api/tasks/:id, evidence and checklist management
+  - Audit events: TASK_STATUS_CHANGED, EVIDENCE_UPLOADED, EVIDENCE_DELETED

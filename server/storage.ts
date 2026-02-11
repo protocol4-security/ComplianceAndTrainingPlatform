@@ -39,6 +39,7 @@ export interface IStorage {
   updateModule(id: string, data: Partial<InsertModuleTemplate>): Promise<ModuleTemplate>;
   getModulesByOrg(orgId: string): Promise<ModuleTemplate[]>;
   getPublishedModulesForOrg(orgId: string): Promise<ModuleTemplate[]>;
+  getAssignAtHireModules(orgId: string): Promise<ModuleTemplate[]>;
 
   getLibraryModuleByKey(title: string, version: string, track: string): Promise<ModuleTemplate | undefined>;
   deleteQuizQuestionsByModule(moduleId: string): Promise<void>;
@@ -170,6 +171,21 @@ export class DatabaseStorage implements IStorage {
         or(
           and(isNull(moduleTemplates.orgId), eq(moduleTemplates.status, "PUBLISHED")),
           and(eq(moduleTemplates.orgId, orgId), eq(moduleTemplates.status, "PUBLISHED"))
+        )
+      )
+      .orderBy(moduleTemplates.title);
+  }
+
+  async getAssignAtHireModules(orgId: string): Promise<ModuleTemplate[]> {
+    return db.select().from(moduleTemplates)
+      .where(
+        and(
+          eq(moduleTemplates.assignAtHire, true),
+          eq(moduleTemplates.status, "PUBLISHED"),
+          or(
+            isNull(moduleTemplates.orgId),
+            eq(moduleTemplates.orgId, orgId)
+          )
         )
       )
       .orderBy(moduleTemplates.title);
