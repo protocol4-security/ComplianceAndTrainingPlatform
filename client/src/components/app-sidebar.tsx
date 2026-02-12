@@ -93,7 +93,7 @@ export function AppSidebar() {
             <img src={logoImg} alt="Protocol4" className="h-8 w-8 object-contain" />
             <div className="flex flex-col">
               <span className="text-sm font-semibold leading-tight">Protocol4</span>
-              <span className="text-xs text-sidebar-foreground/60 leading-tight">Compliance</span>
+              <span className="text-xs text-sidebar-foreground/60 leading-tight">HIPAA/OSHA Compliance Suite</span>
             </div>
           </div>
         </Link>
