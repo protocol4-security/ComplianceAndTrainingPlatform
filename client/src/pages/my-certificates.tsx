@@ -1,4 +1,4 @@
-import { useMemo, useRef } from "react";
+import { useMemo, useRef, useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -7,9 +7,9 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Separator } from "@/components/ui/separator";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Award, Clock, Printer } from "lucide-react";
-import { useState } from "react";
 import { useAuth } from "@/lib/auth";
 import type { Certificate } from "@shared/schema";
+import logoImg from "@assets/Transparent_Logo_1770822581443.png";
 
 interface EnrichedCertificate extends Certificate {
   moduleName: string;
@@ -22,6 +22,23 @@ export default function MyCertificatesPage() {
   const { user } = useAuth();
   const [printCert, setPrintCert] = useState<EnrichedCertificate | null>(null);
   const printRef = useRef<HTMLDivElement>(null);
+  const [logoDataUrl, setLogoDataUrl] = useState<string>("");
+
+  useEffect(() => {
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+    img.onload = () => {
+      const canvas = document.createElement("canvas");
+      canvas.width = img.naturalWidth;
+      canvas.height = img.naturalHeight;
+      const ctx = canvas.getContext("2d");
+      if (ctx) {
+        ctx.drawImage(img, 0, 0);
+        setLogoDataUrl(canvas.toDataURL("image/png"));
+      }
+    };
+    img.src = logoImg;
+  }, []);
 
   const { data: certificates, isLoading } = useQuery<EnrichedCertificate[]>({
     queryKey: ["/api/my-certificates"],
@@ -84,7 +101,9 @@ export default function MyCertificatesPage() {
           .footer-item { text-align: center; }
           .footer-label { font-size: 11px; color: #a0aec0; text-transform: uppercase; letter-spacing: 1px; }
           .footer-value { font-size: 13px; color: #4a5568; margin-top: 4px; }
-          .logo { font-size: 18px; color: #1a365d; font-weight: bold; margin-bottom: 16px; }
+          .logo { display: flex; align-items: center; justify-content: center; gap: 10px; margin-bottom: 16px; }
+          .logo img { height: 40px; width: 40px; object-fit: contain; }
+          .logo span { font-size: 18px; color: #1a365d; font-weight: bold; }
         </style>
       </head>
       <body>
@@ -184,8 +203,9 @@ export default function MyCertificatesPage() {
               <div ref={printRef}>
                 <div className="certificate" style={{ border: "3px solid #1a365d", padding: "48px", textAlign: "center", position: "relative" }}>
                   <div style={{ position: "absolute", top: 8, left: 8, right: 8, bottom: 8, border: "1px solid #2d5899", pointerEvents: "none" }} />
-                  <div className="logo" style={{ fontSize: 18, color: "#1a365d", fontWeight: "bold", marginBottom: 16 }}>
-                    Protocol4 Compliance
+                  <div className="logo" style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 10, marginBottom: 16 }}>
+                    <img src={logoDataUrl || logoImg} alt="Protocol4" style={{ height: 40, width: 40, objectFit: "contain" }} />
+                    <span style={{ fontSize: 18, color: "#1a365d", fontWeight: "bold" }}>Protocol4 Compliance</span>
                   </div>
                   <div className="title" style={{ fontSize: 32, color: "#1a365d", marginBottom: 8, fontWeight: "bold", letterSpacing: 2 }}>
                     Certificate of Completion
