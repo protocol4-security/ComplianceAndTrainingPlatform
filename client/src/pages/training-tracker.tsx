@@ -223,7 +223,7 @@ export default function TrainingTrackerPage() {
       </Card>
 
       <Dialog open={!!selectedUser} onOpenChange={(open) => !open && setSelectedUser(null)}>
-        <DialogContent className="max-w-lg">
+        <DialogContent className="max-w-2xl">
           <DialogHeader>
             <DialogTitle data-testid="text-detail-title">{selectedUser?.userName} - Training Details</DialogTitle>
           </DialogHeader>
@@ -244,7 +244,7 @@ export default function TrainingTrackerPage() {
               {selectedUser.modules.length === 0 ? (
                 <p className="py-4 text-center text-sm text-muted-foreground">No training assigned yet</p>
               ) : (
-                <div className="max-h-[300px] space-y-2 overflow-y-auto">
+                <div className="max-h-[60vh] space-y-2 overflow-y-auto">
                   {selectedUser.modules.map((mod) => (
                     <div
                       key={mod.assignmentId}
