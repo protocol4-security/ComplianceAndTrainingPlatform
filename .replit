@@ -43,3 +43,6 @@ waitForPort = 5000
 [userenv.shared]
 SENDGRID_FROM_EMAIL = "noreply@protocol4.io"
 APP_BASE_URL = "https://dentalcompliance.protocol4.io"
+
+[agent]
+integrations = ["javascript_object_storage:2.0.0"]
