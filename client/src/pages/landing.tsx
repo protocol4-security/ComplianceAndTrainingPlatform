@@ -112,15 +112,7 @@ export default function LandingPage() {
               <ArrowRight className="ml-2 h-4 w-4" />
             </Button>
           </Link>
-          <Link href="/login">
-            <Button size="lg" variant="outline" data-testid="button-hero-login">
-              Sign In to Demo
-            </Button>
-          </Link>
         </div>
-        <p className="mt-4 text-sm text-muted-foreground">
-          Demo account: demo@protocol4.com / demo123
-        </p>
       </section>
 
       <section className="border-t bg-card/50 py-20">

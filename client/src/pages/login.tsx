@@ -105,9 +105,7 @@ export default function LoginPage() {
 
         <Card>
           <CardHeader className="pb-4">
-            <p className="text-xs text-muted-foreground text-center">
-              Demo: demo@protocol4.com / demo123
-            </p>
+            
           </CardHeader>
           <CardContent>
             {unverifiedEmail && (
