@@ -9,15 +9,34 @@ import {
   Shield,
   AlertTriangle,
   CheckCircle,
-  XCircle,
   Users,
   BookOpen,
   Clock,
-  Award,
-  TrendingUp,
   ArrowRight,
+  ShieldAlert,
+  ShieldCheck,
+  CircleAlert,
+  ClipboardList,
+  FileWarning,
 } from "lucide-react";
 import { useAuth } from "@/lib/auth";
+
+interface TopIssue {
+  severity: "CRITICAL" | "HIGH" | "MEDIUM";
+  title: string;
+  description: string;
+  count: number;
+  ctaLabel: string;
+  href: string;
+}
+
+interface RiskFactor {
+  severity: "CRITICAL" | "HIGH" | "MEDIUM";
+  title: string;
+  count: number;
+  ctaLabel: string;
+  href: string;
+}
 
 interface MyAssignment {
   id: string;
@@ -28,52 +47,116 @@ interface MyAssignment {
   moduleId: string;
 }
 
-interface DashboardData {
+interface AdminDashboard {
   role: string;
-  complianceStatus: "COMPLIANT" | "AT_RISK" | "NON_COMPLIANT";
-  riskScore: number;
-  riskFactors: string[];
+  isAdmin: true;
+  auditReadinessPercent: number;
+  auditExposureLevel: "LOW" | "MODERATE" | "HIGH" | "CRITICAL";
   totalStaff: number;
-  activeStaff: number;
+  staffFullyCompliantCount: number;
+  hipaaCoveragePercent: number;
+  oshaCoveragePercent: number;
+  overdueAssignmentsCount: number;
+  incompleteComplianceTasksCount: number;
+  totalOverdueItems: number;
+  completionPercentage: number;
+  topIssues: TopIssue[];
+  riskFactors: RiskFactor[];
+  recentActivity: { type: string; description: string; date: string }[];
+}
+
+interface StaffDashboard {
+  role: string;
+  isAdmin: false;
+  completionPercentage: number;
   totalAssignments: number;
   completedAssignments: number;
   overdueAssignments: number;
-  inProgressAssignments: number;
-  certificatesIssued: number;
-  completionPercentage: number;
-  recentActivity: { type: string; description: string; date: string }[];
-  myAssignments?: MyAssignment[];
+  riskFactors: string[];
+  myAssignments: MyAssignment[];
 }
 
-function StatusIcon({ status }: { status: string }) {
-  switch (status) {
-    case "COMPLIANT":
-      return <CheckCircle className="h-8 w-8 text-green-500" />;
-    case "AT_RISK":
-      return <AlertTriangle className="h-8 w-8 text-yellow-500" />;
-    default:
-      return <XCircle className="h-8 w-8 text-red-500" />;
+type DashboardData = AdminDashboard | StaffDashboard;
+
+function exposureColor(level: string) {
+  switch (level) {
+    case "LOW": return "bg-green-500/10 text-green-700 dark:text-green-400 border-green-500/20";
+    case "MODERATE": return "bg-yellow-500/10 text-yellow-700 dark:text-yellow-400 border-yellow-500/20";
+    case "HIGH": return "bg-orange-500/10 text-orange-700 dark:text-orange-400 border-orange-500/20";
+    case "CRITICAL": return "bg-red-500/10 text-red-700 dark:text-red-400 border-red-500/20";
+    default: return "bg-muted text-muted-foreground";
   }
 }
 
-function statusColor(status: string) {
-  switch (status) {
-    case "COMPLIANT": return "bg-green-500/10 text-green-700 dark:text-green-400";
-    case "AT_RISK": return "bg-yellow-500/10 text-yellow-700 dark:text-yellow-400";
-    default: return "bg-red-500/10 text-red-700 dark:text-red-400";
+function exposureSubtitle(level: string) {
+  switch (level) {
+    case "LOW": return "Your practice is well-documented and audit-ready.";
+    case "MODERATE": return "Minor gaps exist. A few items need attention before an audit.";
+    case "HIGH": return "If audited today, documentation gaps would likely be cited.";
+    case "CRITICAL": return "Significant compliance gaps exist. Immediate action required to reduce audit exposure.";
+    default: return "";
   }
 }
 
-function riskColor(score: number) {
-  if (score <= 30) return "text-green-600 dark:text-green-400";
-  if (score <= 60) return "text-yellow-600 dark:text-yellow-400";
-  return "text-red-600 dark:text-red-400";
+function readinessRingColor(pct: number) {
+  if (pct >= 90) return "text-green-500";
+  if (pct >= 70) return "text-yellow-500";
+  if (pct >= 40) return "text-orange-500";
+  return "text-red-500";
 }
 
-function riskProgressColor(score: number) {
-  if (score <= 30) return "[&>div]:bg-green-500";
-  if (score <= 60) return "[&>div]:bg-yellow-500";
+function readinessTrackColor(pct: number) {
+  if (pct >= 90) return "stroke-green-500/15";
+  if (pct >= 70) return "stroke-yellow-500/15";
+  if (pct >= 40) return "stroke-orange-500/15";
+  return "stroke-red-500/15";
+}
+
+function severityBadge(severity: "CRITICAL" | "HIGH" | "MEDIUM") {
+  switch (severity) {
+    case "CRITICAL":
+      return <Badge variant="destructive" data-testid="badge-severity-critical">Critical</Badge>;
+    case "HIGH":
+      return <Badge className="bg-orange-500/10 text-orange-700 dark:text-orange-400 border-orange-500/20 no-default-hover-elevate no-default-active-elevate" variant="outline" data-testid="badge-severity-high">High</Badge>;
+    case "MEDIUM":
+      return <Badge variant="secondary" data-testid="badge-severity-medium">Medium</Badge>;
+  }
+}
+
+function coverageBarColor(pct: number) {
+  if (pct >= 90) return "[&>div]:bg-green-500";
+  if (pct >= 70) return "[&>div]:bg-yellow-500";
+  if (pct >= 40) return "[&>div]:bg-orange-500";
   return "[&>div]:bg-red-500";
+}
+
+function ReadinessGauge({ percent }: { percent: number }) {
+  const radius = 54;
+  const circumference = 2 * Math.PI * radius;
+  const strokeDashoffset = circumference - (percent / 100) * circumference;
+
+  return (
+    <div className="relative inline-flex items-center justify-center">
+      <svg width="140" height="140" viewBox="0 0 140 140" className="-rotate-90">
+        <circle cx="70" cy="70" r={radius} fill="none" strokeWidth="12" className={readinessTrackColor(percent)} />
+        <circle
+          cx="70" cy="70" r={radius} fill="none" strokeWidth="12"
+          strokeLinecap="round"
+          className={readinessRingColor(percent)}
+          style={{
+            strokeDasharray: circumference,
+            strokeDashoffset,
+            transition: "stroke-dashoffset 0.8s ease-in-out",
+            stroke: "currentColor",
+          }}
+        />
+      </svg>
+      <div className="absolute flex flex-col items-center">
+        <span className={`text-3xl font-bold ${readinessRingColor(percent)}`} data-testid="text-readiness-percent">{percent}%</span>
+        <span className="text-xs text-muted-foreground">Ready</span>
+      </div>
+    </div>
+  );
 }
 
 function assignmentStatusBadge(status: string) {
@@ -85,132 +168,279 @@ function assignmentStatusBadge(status: string) {
   }
 }
 
-export default function DashboardPage() {
-  const { user } = useAuth();
-  const { data, isLoading } = useQuery<DashboardData>({
-    queryKey: ["/api/dashboard"],
-  });
-
-  const isAdmin = data?.role === "OWNER" || data?.role === "OFFICE_ADMIN" || data?.role === "COMPLIANCE_OFFICER";
-
-  if (isLoading) {
-    return (
-      <div className="space-y-6 p-6">
-        <Skeleton className="h-8 w-64" />
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          {[1, 2, 3, 4].map((i) => <Skeleton key={i} className="h-32" />)}
-        </div>
-        <div className="grid gap-4 lg:grid-cols-2">
-          <Skeleton className="h-64" />
-          <Skeleton className="h-64" />
-        </div>
-      </div>
-    );
-  }
-
-  if (!data) return null;
+function AdminDashboardView({ data, userName }: { data: AdminDashboard; userName: string }) {
+  const criticalRisks = data.riskFactors.filter(r => r.severity === "CRITICAL");
+  const highRisks = data.riskFactors.filter(r => r.severity === "HIGH");
+  const mediumRisks = data.riskFactors.filter(r => r.severity === "MEDIUM");
 
   return (
     <div className="space-y-6 p-6">
       <div>
-        <h1 className="text-2xl font-bold" data-testid="text-dashboard-title">
-          {isAdmin ? "Compliance Dashboard" : "My Dashboard"}
-        </h1>
-        <p className="text-muted-foreground">Welcome back, {user?.name}</p>
+        <h1 className="text-2xl font-bold" data-testid="text-dashboard-title">Audit Readiness</h1>
+        <p className="text-muted-foreground">Welcome back, {userName}</p>
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <Card data-testid="card-compliance-status">
-          <CardContent className="p-6">
-            <div className="flex items-start justify-between gap-2">
-              <div>
-                <p className="text-sm text-muted-foreground">
-                  {isAdmin ? "Compliance Status" : "My Status"}
-                </p>
-                <div className={`mt-2 inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-sm font-semibold ${statusColor(data.complianceStatus)}`}>
-                  <StatusIcon status={data.complianceStatus} />
-                  {data.complianceStatus.replace("_", " ")}
-                </div>
-              </div>
+      <div className="grid gap-4 lg:grid-cols-3">
+        <Card className="lg:col-span-1" data-testid="card-readiness-gauge">
+          <CardContent className="flex flex-col items-center justify-center p-6 gap-3">
+            <ReadinessGauge percent={data.auditReadinessPercent} />
+            <div className={`inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-sm font-semibold ${exposureColor(data.auditExposureLevel)}`} data-testid="badge-exposure-level">
+              {data.auditExposureLevel === "LOW" && <ShieldCheck className="h-4 w-4" />}
+              {data.auditExposureLevel === "MODERATE" && <Shield className="h-4 w-4" />}
+              {data.auditExposureLevel === "HIGH" && <ShieldAlert className="h-4 w-4" />}
+              {data.auditExposureLevel === "CRITICAL" && <CircleAlert className="h-4 w-4" />}
+              Audit Exposure: {data.auditExposureLevel}
             </div>
+            <p className="text-sm text-muted-foreground text-center max-w-xs" data-testid="text-exposure-subtitle">
+              {exposureSubtitle(data.auditExposureLevel)}
+            </p>
           </CardContent>
         </Card>
 
-        {isAdmin ? (
-          <Card data-testid="card-risk-score">
-            <CardContent className="p-6">
-              <div className="flex items-start justify-between gap-2">
-                <div className="flex-1">
-                  <p className="text-sm text-muted-foreground">Audit Risk Score</p>
-                  <p className={`mt-1 text-3xl font-bold ${riskColor(data.riskScore)}`}>{data.riskScore}</p>
-                  <Progress value={data.riskScore} className={`mt-2 h-2 ${riskProgressColor(data.riskScore)}`} />
+        <Card className="lg:col-span-2" data-testid="card-compliance-coverage">
+          <CardHeader className="pb-3">
+            <div className="flex items-center gap-2">
+              <ClipboardList className="h-5 w-5 text-muted-foreground" />
+              <h3 className="font-semibold">Compliance Coverage</h3>
+            </div>
+          </CardHeader>
+          <CardContent className="space-y-5">
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="space-y-1">
+                <div className="flex items-center justify-between">
+                  <span className="text-sm">Staff Fully Compliant</span>
+                  <span className="text-sm font-semibold" data-testid="text-staff-compliant">{data.staffFullyCompliantCount} of {data.totalStaff}</span>
                 </div>
-                <TrendingUp className="h-5 w-5 text-muted-foreground" />
+                <Progress value={data.totalStaff > 0 ? (data.staffFullyCompliantCount / data.totalStaff) * 100 : 0} className={`h-2 ${coverageBarColor(data.totalStaff > 0 ? (data.staffFullyCompliantCount / data.totalStaff) * 100 : 0)}`} />
               </div>
-            </CardContent>
-          </Card>
-        ) : (
-          <Card data-testid="card-my-progress">
-            <CardContent className="p-6">
-              <div className="flex items-start justify-between gap-2">
-                <div className="flex-1">
-                  <p className="text-sm text-muted-foreground">My Progress</p>
-                  <p className="mt-1 text-3xl font-bold">{data.completionPercentage}%</p>
-                  <Progress value={data.completionPercentage} className="mt-2 h-2" />
+              <div className="space-y-1">
+                <div className="flex items-center justify-between">
+                  <span className="text-sm">Overdue Items</span>
+                  <span className={`text-sm font-semibold ${data.totalOverdueItems > 0 ? "text-red-600 dark:text-red-400" : ""}`} data-testid="text-overdue-items">{data.totalOverdueItems}</span>
                 </div>
-                <BookOpen className="h-5 w-5 text-muted-foreground" />
-              </div>
-            </CardContent>
-          </Card>
-        )}
-
-        {isAdmin && (
-          <Card data-testid="card-active-staff">
-            <CardContent className="p-6">
-              <div className="flex items-start justify-between gap-2">
-                <div>
-                  <p className="text-sm text-muted-foreground">Active Staff</p>
-                  <p className="mt-1 text-3xl font-bold">{data.activeStaff}</p>
-                  <p className="text-xs text-muted-foreground">{data.totalStaff} total members</p>
-                </div>
-                <Users className="h-5 w-5 text-muted-foreground" />
-              </div>
-            </CardContent>
-          </Card>
-        )}
-
-        {!isAdmin && (
-          <Card data-testid="card-my-assignments">
-            <CardContent className="p-6">
-              <div className="flex items-start justify-between gap-2">
-                <div>
-                  <p className="text-sm text-muted-foreground">Assignments</p>
-                  <p className="mt-1 text-3xl font-bold">{data.totalAssignments}</p>
-                  <p className="text-xs text-muted-foreground">{data.completedAssignments} completed</p>
-                </div>
-                <BookOpen className="h-5 w-5 text-muted-foreground" />
-              </div>
-            </CardContent>
-          </Card>
-        )}
-
-        <Card data-testid="card-certificates">
-          <CardContent className="p-6">
-            <div className="flex items-start justify-between gap-2">
-              <div>
-                <p className="text-sm text-muted-foreground">
-                  {isAdmin ? "Certificates Issued" : "My Certificates"}
+                <p className="text-xs text-muted-foreground">
+                  {data.overdueAssignmentsCount} training + {data.incompleteComplianceTasksCount > 0 ? `${data.incompleteComplianceTasksCount} tasks` : "0 tasks"}
                 </p>
-                <p className="mt-1 text-3xl font-bold">{data.certificatesIssued}</p>
-                <p className="text-xs text-muted-foreground">This year</p>
               </div>
-              <Award className="h-5 w-5 text-muted-foreground" />
+            </div>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="space-y-1">
+                <div className="flex items-center justify-between">
+                  <span className="text-sm">HIPAA Annual Training</span>
+                  <span className="text-sm font-semibold" data-testid="text-hipaa-coverage">{data.hipaaCoveragePercent}%</span>
+                </div>
+                <Progress value={data.hipaaCoveragePercent} className={`h-2 ${coverageBarColor(data.hipaaCoveragePercent)}`} />
+              </div>
+              <div className="space-y-1">
+                <div className="flex items-center justify-between">
+                  <span className="text-sm">OSHA Annual Training</span>
+                  <span className="text-sm font-semibold" data-testid="text-osha-coverage">{data.oshaCoveragePercent}%</span>
+                </div>
+                <Progress value={data.oshaCoveragePercent} className={`h-2 ${coverageBarColor(data.oshaCoveragePercent)}`} />
+              </div>
             </div>
           </CardContent>
         </Card>
       </div>
 
-      {!isAdmin && data.myAssignments && data.myAssignments.length > 0 && (
+      {data.topIssues.length > 0 && (
+        <div data-testid="section-fix-first">
+          <h2 className="text-lg font-semibold mb-3 flex items-center gap-2">
+            <FileWarning className="h-5 w-5 text-muted-foreground" />
+            Fix First
+          </h2>
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {data.topIssues.map((issue, i) => (
+              <Card key={i} data-testid={`card-top-issue-${i}`}>
+                <CardContent className="p-4 space-y-3">
+                  <div className="flex items-start justify-between gap-2 flex-wrap">
+                    {severityBadge(issue.severity)}
+                    <span className="text-xs text-muted-foreground">{issue.count} item{issue.count > 1 ? "s" : ""}</span>
+                  </div>
+                  <div>
+                    <p className="font-medium text-sm">{issue.title}</p>
+                    <p className="text-xs text-muted-foreground mt-1">{issue.description}</p>
+                  </div>
+                  <Link href={issue.href}>
+                    <Button size="sm" className="w-full" data-testid={`button-resolve-${i}`}>
+                      {issue.ctaLabel}
+                      <ArrowRight className="ml-1 h-3 w-3" />
+                    </Button>
+                  </Link>
+                </CardContent>
+              </Card>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {data.topIssues.length === 0 && (
+        <Card data-testid="card-all-clear">
+          <CardContent className="flex flex-col items-center justify-center py-8 gap-2">
+            <ShieldCheck className="h-10 w-10 text-green-500" />
+            <p className="font-semibold">All Clear</p>
+            <p className="text-sm text-muted-foreground text-center max-w-md">
+              No critical or high-priority issues detected. Your practice is maintaining good compliance posture.
+            </p>
+          </CardContent>
+        </Card>
+      )}
+
+      <div className="grid gap-4 lg:grid-cols-2">
+        {data.riskFactors.length > 0 && (
+          <Card data-testid="card-risk-factors">
+            <CardHeader className="pb-3">
+              <div className="flex items-center gap-2">
+                <AlertTriangle className="h-5 w-5 text-muted-foreground" />
+                <h3 className="font-semibold">Risk Factors</h3>
+              </div>
+              <p className="text-sm text-muted-foreground">Documentation gaps that increase audit exposure</p>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              {criticalRisks.length > 0 && (
+                <div className="space-y-2">
+                  <p className="text-xs font-semibold uppercase tracking-wide text-red-600 dark:text-red-400">Critical</p>
+                  {criticalRisks.map((rf, i) => (
+                    <div key={`c-${i}`} className="flex items-center justify-between gap-3 rounded-md border border-red-500/20 bg-red-500/5 p-3" data-testid={`risk-critical-${i}`}>
+                      <div className="flex items-center gap-2 min-w-0">
+                        <CircleAlert className="h-4 w-4 shrink-0 text-red-500" />
+                        <span className="text-sm truncate">{rf.title}</span>
+                      </div>
+                      <Link href={rf.href}>
+                        <Button size="sm" variant="outline" data-testid={`button-risk-cta-c-${i}`}>
+                          {rf.ctaLabel}
+                        </Button>
+                      </Link>
+                    </div>
+                  ))}
+                </div>
+              )}
+              {highRisks.length > 0 && (
+                <div className="space-y-2">
+                  <p className="text-xs font-semibold uppercase tracking-wide text-orange-600 dark:text-orange-400">High</p>
+                  {highRisks.map((rf, i) => (
+                    <div key={`h-${i}`} className="flex items-center justify-between gap-3 rounded-md border border-orange-500/20 bg-orange-500/5 p-3" data-testid={`risk-high-${i}`}>
+                      <div className="flex items-center gap-2 min-w-0">
+                        <AlertTriangle className="h-4 w-4 shrink-0 text-orange-500" />
+                        <span className="text-sm truncate">{rf.title}</span>
+                      </div>
+                      <Link href={rf.href}>
+                        <Button size="sm" variant="outline" data-testid={`button-risk-cta-h-${i}`}>
+                          {rf.ctaLabel}
+                        </Button>
+                      </Link>
+                    </div>
+                  ))}
+                </div>
+              )}
+              {mediumRisks.length > 0 && (
+                <div className="space-y-2">
+                  <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Medium</p>
+                  {mediumRisks.map((rf, i) => (
+                    <div key={`m-${i}`} className="flex items-center justify-between gap-3 rounded-md border p-3" data-testid={`risk-medium-${i}`}>
+                      <div className="flex items-center gap-2 min-w-0">
+                        <Shield className="h-4 w-4 shrink-0 text-muted-foreground" />
+                        <span className="text-sm truncate">{rf.title}</span>
+                      </div>
+                      <Link href={rf.href}>
+                        <Button size="sm" variant="outline" data-testid={`button-risk-cta-m-${i}`}>
+                          {rf.ctaLabel}
+                        </Button>
+                      </Link>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </CardContent>
+          </Card>
+        )}
+
+        <Card data-testid="card-recent-activity">
+          <CardHeader className="pb-3">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <div className="flex items-center gap-2">
+                <Clock className="h-5 w-5 text-muted-foreground" />
+                <h3 className="font-semibold">Recent Activity</h3>
+              </div>
+              <Link href="/app/audit-log">
+                <Button variant="ghost" size="sm" data-testid="button-view-all-activity">
+                  View all
+                  <ArrowRight className="ml-1 h-3 w-3" />
+                </Button>
+              </Link>
+            </div>
+          </CardHeader>
+          <CardContent>
+            {data.recentActivity.length === 0 ? (
+              <p className="py-8 text-center text-sm text-muted-foreground">No recent activity</p>
+            ) : (
+              <ul className="space-y-3">
+                {data.recentActivity.map((event, i) => (
+                  <li key={i} className="flex items-center justify-between gap-4 text-sm" data-testid={`activity-item-${i}`}>
+                    <div className="flex items-center gap-3 min-w-0 flex-wrap">
+                      <Badge variant="secondary" className="text-xs shrink-0">{event.type}</Badge>
+                      <span className="truncate">{event.description}</span>
+                    </div>
+                    <span className="shrink-0 text-xs text-muted-foreground">{event.date}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </CardContent>
+        </Card>
+      </div>
+    </div>
+  );
+}
+
+function StaffDashboardView({ data, userName }: { data: StaffDashboard; userName: string }) {
+  return (
+    <div className="space-y-6 p-6">
+      <div>
+        <h1 className="text-2xl font-bold" data-testid="text-dashboard-title">My Dashboard</h1>
+        <p className="text-muted-foreground">Welcome back, {userName}</p>
+      </div>
+
+      <div className="grid gap-4 sm:grid-cols-3">
+        <Card data-testid="card-my-progress">
+          <CardContent className="p-6">
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex-1">
+                <p className="text-sm text-muted-foreground">My Progress</p>
+                <p className="mt-1 text-3xl font-bold">{data.completionPercentage}%</p>
+                <Progress value={data.completionPercentage} className="mt-2 h-2" />
+              </div>
+              <BookOpen className="h-5 w-5 text-muted-foreground" />
+            </div>
+          </CardContent>
+        </Card>
+        <Card data-testid="card-my-assignments">
+          <CardContent className="p-6">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <p className="text-sm text-muted-foreground">Assignments</p>
+                <p className="mt-1 text-3xl font-bold">{data.totalAssignments}</p>
+                <p className="text-xs text-muted-foreground">{data.completedAssignments} completed</p>
+              </div>
+              <ClipboardList className="h-5 w-5 text-muted-foreground" />
+            </div>
+          </CardContent>
+        </Card>
+        <Card data-testid="card-overdue">
+          <CardContent className="p-6">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <p className="text-sm text-muted-foreground">Overdue</p>
+                <p className={`mt-1 text-3xl font-bold ${data.overdueAssignments > 0 ? "text-red-600 dark:text-red-400" : ""}`}>{data.overdueAssignments}</p>
+                <p className="text-xs text-muted-foreground">items need attention</p>
+              </div>
+              <AlertTriangle className={`h-5 w-5 ${data.overdueAssignments > 0 ? "text-red-500" : "text-muted-foreground"}`} />
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+
+      {data.myAssignments && data.myAssignments.length > 0 && (
         <Card data-testid="card-my-training">
           <CardHeader className="flex flex-row items-center justify-between gap-2 pb-2">
             <div>
@@ -251,103 +481,72 @@ export default function DashboardPage() {
         </Card>
       )}
 
-      <div className="grid gap-4 lg:grid-cols-2">
-        <Card data-testid="card-training-progress">
+      {data.riskFactors.length > 0 && (
+        <Card data-testid="card-action-items">
           <CardHeader className="flex flex-row items-center justify-between gap-2 pb-2">
             <div>
-              <h3 className="font-semibold">Training Progress</h3>
-              <p className="text-sm text-muted-foreground">
-                {isAdmin ? "Staff assignment completion" : "Your training completion"}
-              </p>
-            </div>
-            <BookOpen className="h-5 w-5 text-muted-foreground" />
-          </CardHeader>
-          <CardContent className="space-y-4 pt-2">
-            <div className="flex items-center justify-between text-sm">
-              <span>Overall Completion</span>
-              <span className="font-medium">{data.completionPercentage}%</span>
-            </div>
-            <Progress value={data.completionPercentage} className="h-3" />
-            <div className="grid grid-cols-3 gap-3">
-              <div className="rounded-md bg-green-500/10 p-3 text-center">
-                <p className="text-2xl font-bold text-green-700 dark:text-green-400">{data.completedAssignments}</p>
-                <p className="text-xs text-muted-foreground">Completed</p>
-              </div>
-              <div className="rounded-md bg-blue-500/10 p-3 text-center">
-                <p className="text-2xl font-bold text-blue-700 dark:text-blue-400">{data.inProgressAssignments}</p>
-                <p className="text-xs text-muted-foreground">In Progress</p>
-              </div>
-              <div className="rounded-md bg-red-500/10 p-3 text-center">
-                <p className="text-2xl font-bold text-red-700 dark:text-red-400">{data.overdueAssignments}</p>
-                <p className="text-xs text-muted-foreground">Overdue</p>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card data-testid="card-risk-factors">
-          <CardHeader className="flex flex-row items-center justify-between gap-2 pb-2">
-            <div>
-              <h3 className="font-semibold">{isAdmin ? "Risk Factors" : "Action Items"}</h3>
-              <p className="text-sm text-muted-foreground">
-                {isAdmin ? "Items affecting your compliance score" : "Items requiring your attention"}
-              </p>
+              <h3 className="font-semibold">Action Items</h3>
+              <p className="text-sm text-muted-foreground">Items requiring your attention</p>
             </div>
             <Shield className="h-5 w-5 text-muted-foreground" />
           </CardHeader>
           <CardContent className="pt-2">
-            {data.riskFactors.length === 0 ? (
-              <div className="flex flex-col items-center justify-center py-8 text-center">
-                <CheckCircle className="mb-2 h-8 w-8 text-green-500" />
-                <p className="text-sm font-medium">
-                  {isAdmin ? "No risk factors detected" : "All caught up"}
-                </p>
-                <p className="text-xs text-muted-foreground">
-                  {isAdmin ? "Your practice is fully compliant" : "No pending items"}
-                </p>
-              </div>
-            ) : (
-              <ul className="space-y-3">
-                {data.riskFactors.map((factor, i) => (
-                  <li key={i} className="flex items-start gap-3 text-sm">
-                    <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-yellow-500" />
-                    <span>{factor}</span>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </CardContent>
-        </Card>
-      </div>
-
-      <Card data-testid="card-recent-activity">
-        <CardHeader className="flex flex-row items-center justify-between gap-2 pb-2">
-          <div>
-            <h3 className="font-semibold">Recent Activity</h3>
-            <p className="text-sm text-muted-foreground">
-              {isAdmin ? "Latest compliance events" : "Your recent activity"}
-            </p>
-          </div>
-          <Clock className="h-5 w-5 text-muted-foreground" />
-        </CardHeader>
-        <CardContent className="pt-2">
-          {data.recentActivity.length === 0 ? (
-            <p className="py-8 text-center text-sm text-muted-foreground">No recent activity</p>
-          ) : (
             <ul className="space-y-3">
-              {data.recentActivity.map((event, i) => (
-                <li key={i} className="flex items-center justify-between gap-4 text-sm">
-                  <div className="flex items-center gap-3 min-w-0 flex-wrap">
-                    <Badge variant="secondary" className="text-xs shrink-0">{event.type}</Badge>
-                    <span className="truncate">{event.description}</span>
-                  </div>
-                  <span className="shrink-0 text-xs text-muted-foreground">{event.date}</span>
+              {data.riskFactors.map((factor, i) => (
+                <li key={i} className="flex items-start gap-3 text-sm">
+                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-yellow-500" />
+                  <span>{factor}</span>
                 </li>
               ))}
             </ul>
-          )}
-        </CardContent>
-      </Card>
+          </CardContent>
+        </Card>
+      )}
+
+      {data.riskFactors.length === 0 && data.totalAssignments > 0 && (
+        <Card data-testid="card-all-caught-up">
+          <CardContent className="flex flex-col items-center justify-center py-8 gap-2">
+            <CheckCircle className="h-10 w-10 text-green-500" />
+            <p className="font-semibold">All Caught Up</p>
+            <p className="text-sm text-muted-foreground">No pending items. Great job!</p>
+          </CardContent>
+        </Card>
+      )}
     </div>
   );
+}
+
+export default function DashboardPage() {
+  const { user } = useAuth();
+  const { data, isLoading } = useQuery<DashboardData>({
+    queryKey: ["/api/dashboard"],
+  });
+
+  if (isLoading) {
+    return (
+      <div className="space-y-6 p-6">
+        <Skeleton className="h-8 w-64" />
+        <div className="grid gap-4 lg:grid-cols-3">
+          <Skeleton className="h-48" />
+          <Skeleton className="h-48 lg:col-span-2" />
+        </div>
+        <Skeleton className="h-6 w-32" />
+        <div className="grid gap-3 sm:grid-cols-3">
+          {[1, 2, 3].map((i) => <Skeleton key={i} className="h-40" />)}
+        </div>
+        <div className="grid gap-4 lg:grid-cols-2">
+          <Skeleton className="h-64" />
+          <Skeleton className="h-64" />
+        </div>
+      </div>
+    );
+  }
+
+  if (!data) return null;
+
+  if (data.isAdmin) {
+    return <AdminDashboardView data={data as AdminDashboard} userName={user?.name || ""} />;
+  }
+
+  return <StaffDashboardView data={data as StaffDashboard} userName={user?.name || ""} />;
 }

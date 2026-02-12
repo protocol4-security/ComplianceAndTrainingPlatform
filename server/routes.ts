@@ -1850,120 +1850,101 @@ export async function registerRoutes(
 
     const staff = await storage.getUsersByOrg(orgId);
     const org = await storage.getOrganization(orgId);
-
+    const modules = await storage.getAllModules();
     const allOrgAssignments = await storage.getAssignmentsByOrg(orgId);
     const relevantAssignments = isAdmin
       ? allOrgAssignments
       : allOrgAssignments.filter((a) => a.userId === userId);
 
-    const certs = await storage.getCertificatesByOrg(orgId);
-    const relevantCerts = isAdmin
-      ? certs
-      : certs.filter((c) => c.userId === userId);
-
     const activeStaff = staff.filter((s) => s.isActive);
     const completed = relevantAssignments.filter((a) => a.status === "COMPLETED");
     const overdue = relevantAssignments.filter((a) => a.status === "OVERDUE");
-    const inProgress = relevantAssignments.filter((a) => a.status === "IN_PROGRESS");
     const total = relevantAssignments.length;
     const completionPercentage = total > 0 ? Math.round((completed.length / total) * 100) : 0;
 
-    let trainingRisk = 0;
-    const riskFactors: string[] = [];
+    if (!isAdmin) {
+      const myAssignments = relevantAssignments.map((a) => {
+        const mod = modules.find((m) => m.id === a.moduleTemplateId);
+        return {
+          id: a.id,
+          moduleTitle: mod?.title || "Unknown",
+          track: mod?.track || "",
+          status: a.status,
+          dueDate: a.dueDate ? a.dueDate.toISOString() : null,
+          moduleId: a.moduleTemplateId,
+        };
+      });
 
-    if (isAdmin) {
-      const staffComplianceDetails: { name: string; completion: number; overdue: number }[] = [];
-      for (const member of activeStaff) {
-        const memberAssignments = allOrgAssignments.filter((a) => a.userId === member.id);
-        const memberCompleted = memberAssignments.filter((a) => a.status === "COMPLETED").length;
-        const memberOverdue = memberAssignments.filter((a) => a.status === "OVERDUE").length;
-        const memberCompletion = memberAssignments.length > 0 ? Math.round((memberCompleted / memberAssignments.length) * 100) : -1;
-        staffComplianceDetails.push({ name: member.name, completion: memberCompletion, overdue: memberOverdue });
-      }
-
-      const staffWithTraining = staffComplianceDetails.filter((s) => s.completion >= 0);
-      const staffFullyCompliant = staffWithTraining.filter((s) => s.completion === 100 && s.overdue === 0);
-      const staffNoTraining = staffComplianceDetails.filter((s) => s.completion === -1);
-
-      const practiceCompletion = total > 0 ? completionPercentage : 0;
-
-      if (total === 0 || practiceCompletion === 0) {
-        trainingRisk = 90;
-      } else if (practiceCompletion < 70) {
-        trainingRisk = 60 + Math.round((70 - practiceCompletion) * 0.4);
-      } else if (practiceCompletion < 90) {
-        trainingRisk = 25 + Math.round((90 - practiceCompletion) * 1.5);
-      } else if (practiceCompletion < 100) {
-        trainingRisk = 5 + Math.round((100 - practiceCompletion) * 1.5);
-      } else {
-        trainingRisk = 0;
-      }
-
-      if (overdue.length > 0) {
-        trainingRisk += Math.min(overdue.length * 3, 10);
-      }
-
-      trainingRisk = Math.min(trainingRisk, 100);
-
+      const staffRiskFactors: string[] = [];
       if (total === 0) {
-        riskFactors.push("No training has been assigned to any staff");
-      } else if (practiceCompletion < 100) {
-        riskFactors.push(`Practice-wide training completion is ${practiceCompletion}% (${completed.length} of ${total} assignments)`);
-      }
-
-      if (overdue.length > 0) {
-        riskFactors.push(`${overdue.length} training assignment(s) are overdue`);
-      }
-
-      if (staffNoTraining.length > 0) {
-        riskFactors.push(`${staffNoTraining.length} staff member(s) have no training assigned`);
-      }
-
-      const staffBehind = staffWithTraining.filter((s) => s.completion < 70);
-      if (staffBehind.length > 0) {
-        riskFactors.push(`${staffBehind.length} staff member(s) have completed less than 70% of their training`);
-      }
-
-      if (!org?.complianceOfficerUserId) {
-        riskFactors.push("No Compliance Officer designated for the practice");
-      }
-    } else {
-      if (total === 0) {
-        trainingRisk = 30;
-      } else if (completionPercentage < 70) {
-        trainingRisk = 60 + Math.round((70 - completionPercentage) * 0.5);
-      } else if (completionPercentage < 90) {
-        trainingRisk = 25 + Math.round((90 - completionPercentage) * 1.5);
+        staffRiskFactors.push("You have no training assignments yet");
       } else if (completionPercentage < 100) {
-        trainingRisk = 5 + Math.round((100 - completionPercentage) * 1.5);
-      } else {
-        trainingRisk = 0;
+        staffRiskFactors.push(`You have completed ${completed.length} of ${total} assigned training(s)`);
       }
-
       if (overdue.length > 0) {
-        trainingRisk += Math.min(overdue.length * 10, 30);
-        riskFactors.push(`You have ${overdue.length} overdue training assignment(s)`);
+        staffRiskFactors.push(`You have ${overdue.length} overdue training assignment(s)`);
       }
 
-      trainingRisk = Math.min(trainingRisk, 100);
+      return res.json({
+        role: currentUser.role,
+        isAdmin: false,
+        completionPercentage,
+        totalAssignments: total,
+        completedAssignments: completed.length,
+        overdueAssignments: overdue.length,
+        riskFactors: staffRiskFactors,
+        myAssignments,
+      });
+    }
 
-      if (total === 0) {
-        riskFactors.push("You have no training assignments yet");
-      } else if (completionPercentage < 100) {
-        riskFactors.push(`You have completed ${completed.length} of ${total} assigned training(s)`);
+    const currentYear = new Date().getFullYear();
+
+    const staffFullyCompliantIds = new Set<string>();
+    const staffNoTrainingIds = new Set<string>();
+    const staffBehindIds = new Set<string>();
+    for (const member of activeStaff) {
+      const memberAssignments = allOrgAssignments.filter((a) => a.userId === member.id);
+      if (memberAssignments.length === 0) {
+        staffNoTrainingIds.add(member.id);
+        continue;
+      }
+      const memberCompleted = memberAssignments.filter((a) => a.status === "COMPLETED").length;
+      const memberOverdue = memberAssignments.filter((a) => a.status === "OVERDUE").length;
+      const pct = Math.round((memberCompleted / memberAssignments.length) * 100);
+      if (pct === 100 && memberOverdue === 0) {
+        staffFullyCompliantIds.add(member.id);
+      }
+      if (pct < 70) {
+        staffBehindIds.add(member.id);
       }
     }
 
+    const hipaaModuleIds = new Set(modules.filter(m => m.track === "HIPAA" && m.status === "PUBLISHED").map(m => m.id));
+    const oshaModuleIds = new Set(modules.filter(m => m.track === "OSHA" && m.status === "PUBLISHED").map(m => m.id));
+
+    const hipaaAssignments = allOrgAssignments.filter(a => hipaaModuleIds.has(a.moduleTemplateId));
+    const oshaAssignments = allOrgAssignments.filter(a => oshaModuleIds.has(a.moduleTemplateId));
+    const hipaaCompleted = hipaaAssignments.filter(a => a.status === "COMPLETED").length;
+    const oshaCompleted = oshaAssignments.filter(a => a.status === "COMPLETED").length;
+    const hipaaCoveragePercent = hipaaAssignments.length > 0 ? Math.round((hipaaCompleted / hipaaAssignments.length) * 100) : 0;
+    const oshaCoveragePercent = oshaAssignments.length > 0 ? Math.round((oshaCompleted / oshaAssignments.length) * 100) : 0;
+
+    let taskInstances: any[] = [];
+    let taskTemplates: any[] = [];
+    let incompleteTaskCount = 0;
+    let overdueTaskCount = 0;
     let taskRisk = 0;
-    if (isAdmin) {
-      const currentYear = new Date().getFullYear();
-      const taskInstances = await storage.getComplianceTaskInstancesByOrg(orgId, currentYear);
+    try {
+      taskInstances = await storage.getComplianceTaskInstancesByOrg(orgId, currentYear);
+      taskTemplates = await storage.getAllComplianceTaskTemplates();
+      incompleteTaskCount = taskInstances.filter(t => t.status !== "COMPLETED").length;
+      overdueTaskCount = taskInstances.filter(t => t.status === "OVERDUE").length;
+
       if (taskInstances.length > 0) {
-        const templates = await storage.getAllComplianceTaskTemplates();
         let totalWeight = 0;
         let incompleteWeight = 0;
         for (const inst of taskInstances) {
-          const tmpl = templates.find(t => t.id === inst.templateId);
+          const tmpl = taskTemplates.find((t: any) => t.id === inst.templateId);
           const weight = tmpl?.riskWeight || 10;
           totalWeight += weight;
           if (inst.status !== "COMPLETED") {
@@ -1974,69 +1955,196 @@ export async function registerRoutes(
           }
         }
         taskRisk = totalWeight > 0 ? Math.min(Math.round((incompleteWeight / totalWeight) * 100), 100) : 0;
-
-        const completedTasks = taskInstances.filter(t => t.status === "COMPLETED").length;
-        const overdueTasks = taskInstances.filter(t => t.status === "OVERDUE").length;
-        if (completedTasks < taskInstances.length) {
-          riskFactors.push(`${taskInstances.length - completedTasks} of ${taskInstances.length} compliance tasks incomplete`);
-        }
-        if (overdueTasks > 0) {
-          riskFactors.push(`${overdueTasks} compliance task(s) are overdue`);
-        }
       }
+    } catch {}
+
+    let trainingRisk = 0;
+    const practiceCompletion = total > 0 ? completionPercentage : 0;
+    if (total === 0 || practiceCompletion === 0) {
+      trainingRisk = 90;
+    } else if (practiceCompletion < 70) {
+      trainingRisk = 60 + Math.round((70 - practiceCompletion) * 0.4);
+    } else if (practiceCompletion < 90) {
+      trainingRisk = 25 + Math.round((90 - practiceCompletion) * 1.5);
+    } else if (practiceCompletion < 100) {
+      trainingRisk = 5 + Math.round((100 - practiceCompletion) * 1.5);
+    }
+    if (overdue.length > 0) {
+      trainingRisk += Math.min(overdue.length * 3, 10);
+    }
+    trainingRisk = Math.min(trainingRisk, 100);
+
+    const combinedRisk = Math.min(Math.round(trainingRisk * 0.6 + taskRisk * 0.4), 100);
+    const auditReadinessPercent = Math.max(0, 100 - combinedRisk);
+
+    let auditExposureLevel: "LOW" | "MODERATE" | "HIGH" | "CRITICAL" = "LOW";
+    if (auditReadinessPercent >= 90) auditExposureLevel = "LOW";
+    else if (auditReadinessPercent >= 70) auditExposureLevel = "MODERATE";
+    else if (auditReadinessPercent >= 40) auditExposureLevel = "HIGH";
+    else auditExposureLevel = "CRITICAL";
+
+    type TopIssue = { severity: "CRITICAL" | "HIGH" | "MEDIUM"; title: string; description: string; count: number; ctaLabel: string; href: string };
+    const topIssues: TopIssue[] = [];
+
+    if (total === 0 && activeStaff.length > 0) {
+      topIssues.push({
+        severity: "CRITICAL",
+        title: "No training assigned",
+        description: "No staff have any training assignments. Assign HIPAA and OSHA training to all staff immediately.",
+        count: activeStaff.length,
+        ctaLabel: "Assign Training",
+        href: "/app/training",
+      });
+    }
+    if (overdue.length > 0) {
+      const overdueStaffIds = new Set(overdue.map(a => a.userId));
+      topIssues.push({
+        severity: overdue.length >= 5 ? "CRITICAL" : "HIGH",
+        title: `${overdue.length} overdue training assignment${overdue.length > 1 ? "s" : ""}`,
+        description: `${overdueStaffIds.size} staff member${overdueStaffIds.size > 1 ? "s" : ""} have past-due training that would be flagged in an audit.`,
+        count: overdue.length,
+        ctaLabel: "View Overdue",
+        href: "/app/reminders",
+      });
+    }
+    if (overdueTaskCount > 0) {
+      topIssues.push({
+        severity: overdueTaskCount >= 3 ? "CRITICAL" : "HIGH",
+        title: `${overdueTaskCount} overdue compliance task${overdueTaskCount > 1 ? "s" : ""}`,
+        description: "These compliance activities are past due and represent documentation gaps in an audit.",
+        count: overdueTaskCount,
+        ctaLabel: "Review Tasks",
+        href: "/app/tasks",
+      });
+    }
+    if (staffNoTrainingIds.size > 0) {
+      topIssues.push({
+        severity: staffNoTrainingIds.size >= 3 ? "HIGH" : "MEDIUM",
+        title: `${staffNoTrainingIds.size} staff without training`,
+        description: "These team members have no training assigned and would appear as compliance gaps.",
+        count: staffNoTrainingIds.size,
+        ctaLabel: "Assign Training",
+        href: "/app/staff",
+      });
+    }
+    if (staffBehindIds.size > 0) {
+      topIssues.push({
+        severity: "MEDIUM",
+        title: `${staffBehindIds.size} staff below 70% completion`,
+        description: "Staff members have completed less than 70% of their assigned training.",
+        count: staffBehindIds.size,
+        ctaLabel: "View Tracker",
+        href: "/app/tracker",
+      });
+    }
+    if (incompleteTaskCount > 0 && overdueTaskCount === 0) {
+      topIssues.push({
+        severity: "MEDIUM",
+        title: `${incompleteTaskCount} incomplete compliance task${incompleteTaskCount > 1 ? "s" : ""}`,
+        description: "Compliance activities still need to be completed for the current year.",
+        count: incompleteTaskCount,
+        ctaLabel: "Review Tasks",
+        href: "/app/tasks",
+      });
+    }
+    if (!org?.complianceOfficerUserId) {
+      topIssues.push({
+        severity: "MEDIUM",
+        title: "No Compliance Officer designated",
+        description: "OSHA requires a designated compliance officer. Assign one in your organization settings.",
+        count: 1,
+        ctaLabel: "Organization Settings",
+        href: "/app/org",
+      });
+    }
+    if (hipaaCoveragePercent < 100 && hipaaAssignments.length > 0) {
+      topIssues.push({
+        severity: hipaaCoveragePercent < 50 ? "HIGH" : "MEDIUM",
+        title: `HIPAA training ${hipaaCoveragePercent}% complete`,
+        description: `${hipaaCompleted} of ${hipaaAssignments.length} HIPAA training assignments completed.`,
+        count: hipaaAssignments.length - hipaaCompleted,
+        ctaLabel: "View Training",
+        href: "/app/training",
+      });
+    }
+    if (oshaCoveragePercent < 100 && oshaAssignments.length > 0) {
+      topIssues.push({
+        severity: oshaCoveragePercent < 50 ? "HIGH" : "MEDIUM",
+        title: `OSHA training ${oshaCoveragePercent}% complete`,
+        description: `${oshaCompleted} of ${oshaAssignments.length} OSHA training assignments completed.`,
+        count: oshaAssignments.length - oshaCompleted,
+        ctaLabel: "View Training",
+        href: "/app/training",
+      });
     }
 
-    const riskScore = Math.min(Math.round(trainingRisk * 0.6 + taskRisk * 0.4), 100);
+    topIssues.sort((a, b) => {
+      const severityOrder = { CRITICAL: 0, HIGH: 1, MEDIUM: 2 };
+      if (severityOrder[a.severity] !== severityOrder[b.severity]) {
+        return severityOrder[a.severity] - severityOrder[b.severity];
+      }
+      return b.count - a.count;
+    });
 
-    let complianceStatus: "COMPLIANT" | "AT_RISK" | "NON_COMPLIANT" = "COMPLIANT";
-    if (completionPercentage >= 90 && overdue.length === 0 && total > 0) {
-      complianceStatus = "COMPLIANT";
-    } else if (completionPercentage >= 70 && total > 0) {
-      complianceStatus = "AT_RISK";
-    } else {
-      complianceStatus = "NON_COMPLIANT";
+    type RiskFactor = { severity: "CRITICAL" | "HIGH" | "MEDIUM"; title: string; count: number; ctaLabel: string; href: string };
+    const riskFactors: RiskFactor[] = [];
+
+    if (total === 0 && activeStaff.length > 0) {
+      riskFactors.push({ severity: "CRITICAL", title: "No training assigned to any staff", count: activeStaff.length, ctaLabel: "Assign Training", href: "/app/training" });
     }
+    if (overdue.length >= 5) {
+      riskFactors.push({ severity: "CRITICAL", title: `${overdue.length} overdue training assignments`, count: overdue.length, ctaLabel: "View Overdue", href: "/app/reminders" });
+    } else if (overdue.length > 0) {
+      riskFactors.push({ severity: "HIGH", title: `${overdue.length} overdue training assignment${overdue.length > 1 ? "s" : ""}`, count: overdue.length, ctaLabel: "View Overdue", href: "/app/reminders" });
+    }
+    if (overdueTaskCount >= 3) {
+      riskFactors.push({ severity: "CRITICAL", title: `${overdueTaskCount} overdue compliance tasks`, count: overdueTaskCount, ctaLabel: "Review Tasks", href: "/app/tasks" });
+    } else if (overdueTaskCount > 0) {
+      riskFactors.push({ severity: "HIGH", title: `${overdueTaskCount} overdue compliance task${overdueTaskCount > 1 ? "s" : ""}`, count: overdueTaskCount, ctaLabel: "Review Tasks", href: "/app/tasks" });
+    }
+    if (staffNoTrainingIds.size > 0) {
+      riskFactors.push({ severity: staffNoTrainingIds.size >= 3 ? "HIGH" : "MEDIUM", title: `${staffNoTrainingIds.size} staff without any training assigned`, count: staffNoTrainingIds.size, ctaLabel: "Review Staff", href: "/app/staff" });
+    }
+    if (staffBehindIds.size > 0) {
+      riskFactors.push({ severity: "MEDIUM", title: `${staffBehindIds.size} staff below 70% training completion`, count: staffBehindIds.size, ctaLabel: "View Tracker", href: "/app/tracker" });
+    }
+    if (!org?.complianceOfficerUserId) {
+      riskFactors.push({ severity: "MEDIUM", title: "No Compliance Officer designated", count: 1, ctaLabel: "Organization Settings", href: "/app/org" });
+    }
+    if (incompleteTaskCount > 0) {
+      riskFactors.push({ severity: incompleteTaskCount > 4 ? "HIGH" : "MEDIUM", title: `${incompleteTaskCount} compliance tasks incomplete this year`, count: incompleteTaskCount, ctaLabel: "Review Tasks", href: "/app/tasks" });
+    }
+
+    riskFactors.sort((a, b) => {
+      const severityOrder = { CRITICAL: 0, HIGH: 1, MEDIUM: 2 };
+      return severityOrder[a.severity] - severityOrder[b.severity];
+    });
 
     const auditLog = await storage.getAuditEventsByOrg(orgId);
-    const relevantAudit = isAdmin
-      ? auditLog.slice(0, 8)
-      : auditLog.filter((e) => e.actorUserId === userId).slice(0, 8);
-
-    const recentActivity = relevantAudit.map((e) => ({
+    const recentActivity = auditLog.slice(0, 5).map((e) => ({
       type: e.type.replace(/_/g, " "),
       description: e.metadata ? Object.values(e.metadata as Record<string, any>).join(" - ") : "",
       date: new Date(e.createdAt).toLocaleDateString(),
     }));
 
-    const modules = await storage.getAllModules();
-
-    const myAssignments = isAdmin ? undefined : relevantAssignments.map((a) => {
-      const mod = modules.find((m) => m.id === a.moduleTemplateId);
-      return {
-        id: a.id,
-        moduleTitle: mod?.title || "Unknown",
-        track: mod?.track || "",
-        status: a.status,
-        dueDate: a.dueDate ? a.dueDate.toISOString() : null,
-        moduleId: a.moduleTemplateId,
-      };
-    });
+    const totalOverdue = overdue.length + overdueTaskCount;
 
     res.json({
-      role: currentUser?.role,
-      complianceStatus,
-      riskScore,
-      riskFactors,
-      totalStaff: staff.length,
-      activeStaff: activeStaff.length,
-      totalAssignments: total,
-      completedAssignments: completed.length,
-      overdueAssignments: overdue.length,
-      inProgressAssignments: inProgress.length,
-      certificatesIssued: relevantCerts.length,
+      role: currentUser.role,
+      isAdmin: true,
+      auditReadinessPercent,
+      auditExposureLevel,
+      totalStaff: activeStaff.length,
+      staffFullyCompliantCount: staffFullyCompliantIds.size,
+      hipaaCoveragePercent,
+      oshaCoveragePercent,
+      overdueAssignmentsCount: overdue.length,
+      incompleteComplianceTasksCount: incompleteTaskCount,
+      totalOverdueItems: totalOverdue,
       completionPercentage,
+      topIssues: topIssues.slice(0, 3),
+      riskFactors,
       recentActivity,
-      myAssignments,
     });
   });
 
