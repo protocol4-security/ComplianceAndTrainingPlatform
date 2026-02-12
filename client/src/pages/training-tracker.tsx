@@ -223,7 +223,7 @@ export default function TrainingTrackerPage() {
       </Card>
 
       <Dialog open={!!selectedUser} onOpenChange={(open) => !open && setSelectedUser(null)}>
-        <DialogContent className="max-w-2xl">
+        <DialogContent className="max-w-4xl">
           <DialogHeader>
             <DialogTitle data-testid="text-detail-title">{selectedUser?.userName} - Training Details</DialogTitle>
           </DialogHeader>
