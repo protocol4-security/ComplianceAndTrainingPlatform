@@ -5,6 +5,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import {
   Shield,
   AlertTriangle,
@@ -18,6 +19,7 @@ import {
   CircleAlert,
   ClipboardList,
   FileWarning,
+  Info,
 } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 
@@ -54,9 +56,16 @@ interface AdminDashboard {
   auditExposureLevel: "LOW" | "MODERATE" | "HIGH" | "CRITICAL";
   totalStaff: number;
   staffFullyCompliantCount: number;
+  staffNoTrainingCount: number;
+  staffBehindCount: number;
   hipaaCoveragePercent: number;
+  hipaaTotal: number;
+  hipaaCompleted: number;
   oshaCoveragePercent: number;
+  oshaTotal: number;
+  oshaCompleted: number;
   overdueAssignmentsCount: number;
+  overdueTaskCount: number;
   incompleteComplianceTasksCount: number;
   totalOverdueItems: number;
   completionPercentage: number;
@@ -206,38 +215,82 @@ function AdminDashboardView({ data, userName }: { data: AdminDashboard; userName
           </CardHeader>
           <CardContent className="space-y-5">
             <div className="grid gap-4 sm:grid-cols-2">
-              <div className="space-y-1">
-                <div className="flex items-center justify-between">
-                  <span className="text-sm">Staff Fully Compliant</span>
-                  <span className="text-sm font-semibold" data-testid="text-staff-compliant">{data.staffFullyCompliantCount} of {data.totalStaff}</span>
-                </div>
-                <Progress value={data.totalStaff > 0 ? (data.staffFullyCompliantCount / data.totalStaff) * 100 : 0} className={`h-2 ${coverageBarColor(data.totalStaff > 0 ? (data.staffFullyCompliantCount / data.totalStaff) * 100 : 0)}`} />
-              </div>
-              <div className="space-y-1">
-                <div className="flex items-center justify-between">
-                  <span className="text-sm">Overdue Items</span>
-                  <span className={`text-sm font-semibold ${data.totalOverdueItems > 0 ? "text-red-600 dark:text-red-400" : ""}`} data-testid="text-overdue-items">{data.totalOverdueItems}</span>
-                </div>
-                <p className="text-xs text-muted-foreground">
-                  {data.overdueAssignmentsCount} training + {data.incompleteComplianceTasksCount > 0 ? `${data.incompleteComplianceTasksCount} tasks` : "0 tasks"}
-                </p>
-              </div>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <div className="space-y-1 cursor-help" data-testid="tooltip-staff-compliant">
+                    <div className="flex items-center justify-between gap-1 flex-wrap">
+                      <span className="text-sm flex items-center gap-1">Staff Fully Compliant <Info className="h-3.5 w-3.5 text-muted-foreground" /></span>
+                      <span className="text-sm font-semibold" data-testid="text-staff-compliant">{data.staffFullyCompliantCount} of {data.totalStaff}</span>
+                    </div>
+                    <Progress value={data.totalStaff > 0 ? (data.staffFullyCompliantCount / data.totalStaff) * 100 : 0} className={`h-2 ${coverageBarColor(data.totalStaff > 0 ? (data.staffFullyCompliantCount / data.totalStaff) * 100 : 0)}`} />
+                  </div>
+                </TooltipTrigger>
+                <TooltipContent side="bottom" className="max-w-xs">
+                  <p>{data.staffFullyCompliantCount === data.totalStaff
+                    ? "All staff have completed their assigned training. Great work!"
+                    : `${data.totalStaff - data.staffFullyCompliantCount} staff member${data.totalStaff - data.staffFullyCompliantCount !== 1 ? "s" : ""} still need to finish assigned training.${data.staffNoTrainingCount > 0 ? ` ${data.staffNoTrainingCount} ha${data.staffNoTrainingCount !== 1 ? "ve" : "s"} no training assigned yet — assign modules via the Training page.` : ""}${data.staffBehindCount > 0 ? ` ${data.staffBehindCount} ${data.staffBehindCount !== 1 ? "are" : "is"} below 70% completion.` : ""}`
+                  }</p>
+                </TooltipContent>
+              </Tooltip>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <div className="space-y-1 cursor-help" data-testid="tooltip-overdue-items">
+                    <div className="flex items-center justify-between gap-1 flex-wrap">
+                      <span className="text-sm flex items-center gap-1">Overdue Items <Info className="h-3.5 w-3.5 text-muted-foreground" /></span>
+                      <span className={`text-sm font-semibold ${data.totalOverdueItems > 0 ? "text-red-600 dark:text-red-400" : ""}`} data-testid="text-overdue-items">{data.totalOverdueItems}</span>
+                    </div>
+                    <p className="text-xs text-muted-foreground">
+                      {data.overdueAssignmentsCount} training + {data.incompleteComplianceTasksCount > 0 ? `${data.incompleteComplianceTasksCount} tasks` : "0 tasks"}
+                    </p>
+                  </div>
+                </TooltipTrigger>
+                <TooltipContent side="bottom" className="max-w-xs">
+                  <p>{data.totalOverdueItems === 0
+                    ? "No overdue items. Keep up the good work!"
+                    : `${data.overdueAssignmentsCount > 0 ? `${data.overdueAssignmentsCount} training assignment${data.overdueAssignmentsCount !== 1 ? "s are" : " is"} past due — follow up with staff to complete them.` : ""}${data.overdueAssignmentsCount > 0 && (data.overdueTaskCount > 0 || data.incompleteComplianceTasksCount > 0) ? " " : ""}${data.incompleteComplianceTasksCount > 0 ? `${data.incompleteComplianceTasksCount} compliance task${data.incompleteComplianceTasksCount !== 1 ? "s" : ""} still need${data.incompleteComplianceTasksCount === 1 ? "s" : ""} to be completed — review them in the Tasks page.` : ""}`
+                  }</p>
+                </TooltipContent>
+              </Tooltip>
             </div>
             <div className="grid gap-4 sm:grid-cols-2">
-              <div className="space-y-1">
-                <div className="flex items-center justify-between">
-                  <span className="text-sm">HIPAA Annual Training</span>
-                  <span className="text-sm font-semibold" data-testid="text-hipaa-coverage">{data.hipaaCoveragePercent}%</span>
-                </div>
-                <Progress value={data.hipaaCoveragePercent} className={`h-2 ${coverageBarColor(data.hipaaCoveragePercent)}`} />
-              </div>
-              <div className="space-y-1">
-                <div className="flex items-center justify-between">
-                  <span className="text-sm">OSHA Annual Training</span>
-                  <span className="text-sm font-semibold" data-testid="text-osha-coverage">{data.oshaCoveragePercent}%</span>
-                </div>
-                <Progress value={data.oshaCoveragePercent} className={`h-2 ${coverageBarColor(data.oshaCoveragePercent)}`} />
-              </div>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <div className="space-y-1 cursor-help" data-testid="tooltip-hipaa-coverage">
+                    <div className="flex items-center justify-between gap-1 flex-wrap">
+                      <span className="text-sm flex items-center gap-1">HIPAA Annual Training <Info className="h-3.5 w-3.5 text-muted-foreground" /></span>
+                      <span className="text-sm font-semibold" data-testid="text-hipaa-coverage">{data.hipaaCoveragePercent}%</span>
+                    </div>
+                    <Progress value={data.hipaaCoveragePercent} className={`h-2 ${coverageBarColor(data.hipaaCoveragePercent)}`} />
+                  </div>
+                </TooltipTrigger>
+                <TooltipContent side="bottom" className="max-w-xs">
+                  <p>{data.hipaaCoveragePercent === 100
+                    ? "All HIPAA training assignments are complete."
+                    : data.hipaaTotal === 0
+                    ? "No HIPAA training has been assigned yet. Go to the Training page and assign HIPAA modules to your staff."
+                    : `${data.hipaaTotal - data.hipaaCompleted} of ${data.hipaaTotal} HIPAA training assignment${data.hipaaTotal !== 1 ? "s" : ""} remain incomplete. Have staff complete their HIPAA modules to reach 100%.`
+                  }</p>
+                </TooltipContent>
+              </Tooltip>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <div className="space-y-1 cursor-help" data-testid="tooltip-osha-coverage">
+                    <div className="flex items-center justify-between gap-1 flex-wrap">
+                      <span className="text-sm flex items-center gap-1">OSHA Annual Training <Info className="h-3.5 w-3.5 text-muted-foreground" /></span>
+                      <span className="text-sm font-semibold" data-testid="text-osha-coverage">{data.oshaCoveragePercent}%</span>
+                    </div>
+                    <Progress value={data.oshaCoveragePercent} className={`h-2 ${coverageBarColor(data.oshaCoveragePercent)}`} />
+                  </div>
+                </TooltipTrigger>
+                <TooltipContent side="bottom" className="max-w-xs">
+                  <p>{data.oshaCoveragePercent === 100
+                    ? "All OSHA training assignments are complete."
+                    : data.oshaTotal === 0
+                    ? "No OSHA training has been assigned yet. Go to the Training page and assign OSHA modules to your staff."
+                    : `${data.oshaTotal - data.oshaCompleted} of ${data.oshaTotal} OSHA training assignment${data.oshaTotal !== 1 ? "s" : ""} remain incomplete. Have staff complete their OSHA modules to reach 100%.`
+                  }</p>
+                </TooltipContent>
+              </Tooltip>
             </div>
           </CardContent>
         </Card>
