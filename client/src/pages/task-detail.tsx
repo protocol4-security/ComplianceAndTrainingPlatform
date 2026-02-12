@@ -432,27 +432,25 @@ export default function TaskDetailPage() {
                             )}
                           </div>
                           <div className="flex items-center gap-1 shrink-0">
-                            {(data.status !== "COMPLETED" || fileMissing) && (
-                              <Tooltip>
-                                <TooltipTrigger asChild>
-                                  <Button
-                                    size="icon"
-                                    variant="ghost"
-                                    onClick={() => {
-                                      setReuploadingEvidenceId(ev.id);
-                                      reuploadInputRef.current?.click();
-                                    }}
-                                    disabled={reuploadEvidenceMutation.isPending}
-                                    data-testid={`button-reupload-${ev.id}`}
-                                  >
-                                    <RefreshCw className="h-3 w-3" />
-                                  </Button>
-                                </TooltipTrigger>
-                                <TooltipContent side="bottom" className="text-xs">
-                                  {fileMissing ? "Re-upload missing file" : "Replace file"}
-                                </TooltipContent>
-                              </Tooltip>
-                            )}
+                            <Tooltip>
+                              <TooltipTrigger asChild>
+                                <Button
+                                  size="icon"
+                                  variant="ghost"
+                                  onClick={() => {
+                                    setReuploadingEvidenceId(ev.id);
+                                    reuploadInputRef.current?.click();
+                                  }}
+                                  disabled={reuploadEvidenceMutation.isPending}
+                                  data-testid={`button-reupload-${ev.id}`}
+                                >
+                                  <RefreshCw className="h-3 w-3" />
+                                </Button>
+                              </TooltipTrigger>
+                              <TooltipContent side="bottom" className="text-xs">
+                                {fileMissing ? "Re-upload missing file" : "Replace file"}
+                              </TooltipContent>
+                            </Tooltip>
                             {!fileMissing && (
                               <a
                                 href={`/api/uploads/${ev.filePath}`}
@@ -514,27 +512,25 @@ export default function TaskDetailPage() {
                     )}
                   </div>
                   <div className="flex items-center gap-1 shrink-0">
-                    {(data.status !== "COMPLETED" || fileMissing) && (
-                      <Tooltip>
-                        <TooltipTrigger asChild>
-                          <Button
-                            size="icon"
-                            variant="ghost"
-                            onClick={() => {
-                              setReuploadingEvidenceId(ev.id);
-                              reuploadInputRef.current?.click();
-                            }}
-                            disabled={reuploadEvidenceMutation.isPending}
-                            data-testid={`button-reupload-${ev.id}`}
-                          >
-                            <RefreshCw className="h-3 w-3" />
-                          </Button>
-                        </TooltipTrigger>
-                        <TooltipContent side="bottom" className="text-xs">
-                          {fileMissing ? "Re-upload missing file" : "Replace file"}
-                        </TooltipContent>
-                      </Tooltip>
-                    )}
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <Button
+                          size="icon"
+                          variant="ghost"
+                          onClick={() => {
+                            setReuploadingEvidenceId(ev.id);
+                            reuploadInputRef.current?.click();
+                          }}
+                          disabled={reuploadEvidenceMutation.isPending}
+                          data-testid={`button-reupload-${ev.id}`}
+                        >
+                          <RefreshCw className="h-3 w-3" />
+                        </Button>
+                      </TooltipTrigger>
+                      <TooltipContent side="bottom" className="text-xs">
+                        {fileMissing ? "Re-upload missing file" : "Replace file"}
+                      </TooltipContent>
+                    </Tooltip>
                     {!fileMissing && (
                       <a
                         href={`/api/uploads/${ev.filePath}`}
