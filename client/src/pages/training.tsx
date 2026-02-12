@@ -118,9 +118,11 @@ export default function TrainingPage() {
     },
   });
 
+  const [adminView, setAdminView] = useState<"catalog" | "my-training">("catalog");
+
   const { data: modules, isLoading } = useQuery<ModuleTemplate[]>({ queryKey: ["/api/modules"] });
   const { data: staff } = useQuery<User[]>({ queryKey: ["/api/staff"], enabled: isAdmin });
-  const { data: myTraining } = useQuery<MyTraining[]>({ queryKey: ["/api/my-training"], enabled: !isAdmin });
+  const { data: myTraining } = useQuery<MyTraining[]>({ queryKey: ["/api/my-training"] });
   const { data: trackLabels } = useQuery<TrackLabel[]>({ queryKey: ["/api/builder/tracks"], enabled: isAdmin });
   const { data: jobFunctionsData } = useQuery<{ id: string; name: string; isBuiltIn: boolean }[]>({ queryKey: ["/api/job-functions"], enabled: isAdmin });
   const allJobFunctions = jobFunctionsData?.map(j => j.name) || ["Dentist", "Hygienist", "Assistant", "Front Desk", "Office Manager"];
@@ -240,110 +242,119 @@ export default function TrainingPage() {
     );
   }
 
-  if (!isAdmin && myTraining) {
-    const staffTracks = Array.from(new Set(myTraining.map((t) => t.moduleTrack || "CUSTOM")));
-    staffTracks.sort((a, b) => {
-      const ai = BUILT_IN_TRACK_ORDER.indexOf(a);
-      const bi = BUILT_IN_TRACK_ORDER.indexOf(b);
-      if (ai !== -1 && bi !== -1) return ai - bi;
-      if (ai !== -1) return -1;
-      if (bi !== -1) return 1;
-      return a.localeCompare(b);
-    });
-
-    const completedCount = myTraining.filter((t) => t.status === "COMPLETED").length;
-
-    const StaffModuleCard = ({ training }: { training: MyTraining }) => {
-      const isCompleted = training.status === "COMPLETED";
-      return (
-        <Card className={isCompleted ? "" : "hover-elevate"} data-testid={`card-module-${training.moduleId}`}>
-          <CardContent className="p-6">
-            <div className="mb-3 flex items-center justify-between gap-2">
-              <Badge variant={training.moduleTrack === "HIPAA" ? "default" : training.moduleTrack === "OSHA" ? "secondary" : "outline"}>
-                {training.moduleTrack}
-              </Badge>
-              <div className="flex items-center gap-2">
-                {isCompleted && (
-                  <Badge variant="outline" className="text-xs" data-testid={`badge-completed-${training.moduleId}`}>
-                    <CheckCircle className="mr-1 h-3 w-3 text-green-600 dark:text-green-400" />
-                    Completed
-                  </Badge>
-                )}
-                <span className="flex items-center gap-1 text-xs text-muted-foreground">
-                  <Clock className="h-3 w-3" />
-                  {training.estMinutes} min
-                </span>
-              </div>
-            </div>
-            <h3 className="mb-2 font-semibold">{training.moduleTitle}</h3>
-            <p className="mb-4 text-sm text-muted-foreground line-clamp-2">
-              Version {training.version}
-              {training.dueDate && !isCompleted && (
-                <> &middot; Due {new Date(training.dueDate).toLocaleDateString()}</>
+  const MyTrainingCard = ({ training }: { training: MyTraining }) => {
+    const isCompleted = training.status === "COMPLETED";
+    return (
+      <Card className={isCompleted ? "" : "hover-elevate"} data-testid={`card-my-module-${training.moduleId}`}>
+        <CardContent className="p-6">
+          <div className="mb-3 flex items-center justify-between gap-2">
+            <Badge variant={training.moduleTrack === "HIPAA" ? "default" : training.moduleTrack === "OSHA" ? "secondary" : "outline"}>
+              {training.moduleTrack}
+            </Badge>
+            <div className="flex items-center gap-2">
+              {isCompleted ? (
+                <Badge variant="outline" className="text-xs border-green-500/30 bg-green-500/10 text-green-700 dark:text-green-400" data-testid={`badge-completed-${training.moduleId}`}>
+                  <CheckCircle className="mr-1 h-3 w-3" />
+                  Completed
+                </Badge>
+              ) : (
+                <Badge variant="outline" className="text-xs" data-testid={`badge-incomplete-${training.moduleId}`}>
+                  <Clock className="mr-1 h-3 w-3" />
+                  Incomplete
+                </Badge>
               )}
-            </p>
-            <Link href={`/app/training/${training.moduleId}`}>
-              <Button
-                variant={isCompleted ? "outline" : "default"}
-                size="sm"
-                className="w-full"
-                data-testid={`button-view-module-${training.moduleId}`}
-              >
-                {isCompleted ? "Review" : "Start Training"}
-                <ArrowRight className="ml-2 h-3 w-3" />
-              </Button>
-            </Link>
+              <span className="flex items-center gap-1 text-xs text-muted-foreground">
+                <Clock className="h-3 w-3" />
+                {training.estMinutes} min
+              </span>
+            </div>
+          </div>
+          <h3 className="mb-2 font-semibold">{training.moduleTitle}</h3>
+          <p className="mb-4 text-sm text-muted-foreground line-clamp-2">
+            Version {training.version}
+            {training.dueDate && !isCompleted && (
+              <> &middot; Due {new Date(training.dueDate).toLocaleDateString()}</>
+            )}
+          </p>
+          <Link href={`/app/training/${training.moduleId}`}>
+            <Button
+              variant={isCompleted ? "outline" : "default"}
+              size="sm"
+              className="w-full"
+              data-testid={`button-view-module-${training.moduleId}`}
+            >
+              {isCompleted ? "Review" : "Start Training"}
+              <ArrowRight className="ml-2 h-3 w-3" />
+            </Button>
+          </Link>
+        </CardContent>
+      </Card>
+    );
+  };
+
+  const myTrainingTracks = myTraining
+    ? Array.from(new Set(myTraining.map((t) => t.moduleTrack || "CUSTOM"))).sort((a, b) => {
+        const ai = BUILT_IN_TRACK_ORDER.indexOf(a);
+        const bi = BUILT_IN_TRACK_ORDER.indexOf(b);
+        if (ai !== -1 && bi !== -1) return ai - bi;
+        if (ai !== -1) return -1;
+        if (bi !== -1) return 1;
+        return a.localeCompare(b);
+      })
+    : [];
+  const myTrainingCompletedCount = myTraining?.filter((t) => t.status === "COMPLETED").length ?? 0;
+
+  const MyTrainingSection = () => (
+    <div className="space-y-4">
+      <p className="text-sm text-muted-foreground">
+        {myTrainingCompletedCount} of {myTraining?.length ?? 0} training{(myTraining?.length ?? 0) !== 1 ? "s" : ""} completed
+      </p>
+
+      {!myTraining || myTraining.length === 0 ? (
+        <Card>
+          <CardContent className="flex flex-col items-center py-12 text-center">
+            <BookOpen className="mb-2 h-8 w-8 text-muted-foreground opacity-50" />
+            <p className="text-sm text-muted-foreground">No training assigned yet. Check back later for new assignments.</p>
           </CardContent>
         </Card>
-      );
-    };
-
-    return (
-      <div className="space-y-6 p-6">
-        <div>
-          <h1 className="text-2xl font-bold" data-testid="text-training-title">My Training</h1>
-          <p className="text-muted-foreground">
-            {completedCount} of {myTraining.length} training{myTraining.length !== 1 ? "s" : ""} completed
-          </p>
-        </div>
-
-        {myTraining.length === 0 ? (
-          <Card>
-            <CardContent className="flex flex-col items-center py-12 text-center">
-              <BookOpen className="mb-2 h-8 w-8 text-muted-foreground opacity-50" />
-              <p className="text-sm text-muted-foreground">No training assigned yet. Check back later for new assignments.</p>
-            </CardContent>
-          </Card>
-        ) : (
-          <Tabs defaultValue={staffTracks[0] || "HIPAA"}>
-            <TabsList className="flex-wrap">
-              {staffTracks.map((track) => {
-                const count = myTraining.filter((t) => (t.moduleTrack || "CUSTOM") === track).length;
-                return (
-                  <TabsTrigger key={track} value={track} data-testid={`tab-${track.toLowerCase().replace(/\s+/g, "-")}`}>
-                    {track} ({count})
-                  </TabsTrigger>
-                );
-              })}
-            </TabsList>
-            {staffTracks.map((track) => {
-              const trackTraining = myTraining.filter((t) => (t.moduleTrack || "CUSTOM") === track);
+      ) : (
+        <Tabs defaultValue={myTrainingTracks[0] || "HIPAA"}>
+          <TabsList className="flex-wrap">
+            {myTrainingTracks.map((track) => {
+              const count = myTraining.filter((t) => (t.moduleTrack || "CUSTOM") === track).length;
               return (
-                <TabsContent key={track} value={track} className="mt-4">
-                  <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                    {trackTraining.map((t) => <StaffModuleCard key={t.id} training={t} />)}
-                  </div>
-                  {trackTraining.length === 0 && (
-                    <div className="flex flex-col items-center py-12 text-center">
-                      <BookOpen className="mb-2 h-8 w-8 text-muted-foreground opacity-50" />
-                      <p className="text-sm text-muted-foreground">No {track} training assigned</p>
-                    </div>
-                  )}
-                </TabsContent>
+                <TabsTrigger key={track} value={track} data-testid={`tab-my-${track.toLowerCase().replace(/\s+/g, "-")}`}>
+                  {track} ({count})
+                </TabsTrigger>
               );
             })}
-          </Tabs>
-        )}
+          </TabsList>
+          {myTrainingTracks.map((track) => {
+            const trackTraining = myTraining.filter((t) => (t.moduleTrack || "CUSTOM") === track);
+            return (
+              <TabsContent key={track} value={track} className="mt-4">
+                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                  {trackTraining.map((t) => <MyTrainingCard key={t.id} training={t} />)}
+                </div>
+                {trackTraining.length === 0 && (
+                  <div className="flex flex-col items-center py-12 text-center">
+                    <BookOpen className="mb-2 h-8 w-8 text-muted-foreground opacity-50" />
+                    <p className="text-sm text-muted-foreground">No {track} training assigned</p>
+                  </div>
+                )}
+              </TabsContent>
+            );
+          })}
+        </Tabs>
+      )}
+    </div>
+  );
+
+  if (!isAdmin) {
+    return (
+      <div className="space-y-6 p-6">
+        <h1 className="text-2xl font-bold" data-testid="text-training-title">My Training</h1>
+        <MyTrainingSection />
       </div>
     );
   }
@@ -421,11 +432,35 @@ export default function TrainingPage() {
     <div className="space-y-6 p-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold" data-testid="text-training-title">Training Catalog</h1>
-          <p className="text-muted-foreground">{modules?.length || 0} modules available</p>
+          <h1 className="text-2xl font-bold" data-testid="text-training-title">Training</h1>
         </div>
-        {isAdmin && (
-          <div className="flex flex-wrap items-center gap-2">
+      </div>
+
+      <Tabs value={adminView} onValueChange={(v) => setAdminView(v as "catalog" | "my-training")}>
+        <TabsList>
+          <TabsTrigger value="catalog" data-testid="tab-catalog">
+            <BookOpen className="mr-2 h-4 w-4" />
+            Training Catalog
+          </TabsTrigger>
+          <TabsTrigger value="my-training" data-testid="tab-my-training">
+            <CheckCircle className="mr-2 h-4 w-4" />
+            My Training
+            {myTraining && myTraining.length > 0 && (
+              <Badge variant="secondary" className="ml-2 text-xs">
+                {myTrainingCompletedCount}/{myTraining.length}
+              </Badge>
+            )}
+          </TabsTrigger>
+        </TabsList>
+
+        <TabsContent value="my-training" className="mt-4">
+          <MyTrainingSection />
+        </TabsContent>
+
+        <TabsContent value="catalog" className="mt-4">
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <p className="text-muted-foreground">{modules?.length || 0} modules available</p>
+        <div className="flex flex-wrap items-center gap-2">
             <Dialog open={assignByRoleOpen} onOpenChange={(open) => { setAssignByRoleOpen(open); if (!open) setAssignByRoleMode("module"); }}>
               <DialogTrigger asChild>
                 <Button variant="outline" data-testid="button-assign-by-role">
@@ -696,7 +731,6 @@ export default function TrainingPage() {
               </DialogContent>
             </Dialog>
           </div>
-        )}
       </div>
 
       <Tabs defaultValue={adminTracks[0] || "HIPAA"}>
@@ -726,6 +760,8 @@ export default function TrainingPage() {
             </TabsContent>
           );
         })}
+      </Tabs>
+        </TabsContent>
       </Tabs>
     </div>
   );
