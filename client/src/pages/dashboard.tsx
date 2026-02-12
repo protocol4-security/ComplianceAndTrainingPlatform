@@ -52,6 +52,7 @@ interface MyAssignment {
 interface AdminDashboard {
   role: string;
   isAdmin: true;
+  orgName: string;
   auditReadinessPercent: number;
   auditExposureLevel: "LOW" | "MODERATE" | "HIGH" | "CRITICAL";
   totalStaff: number;
@@ -77,6 +78,8 @@ interface AdminDashboard {
 interface StaffDashboard {
   role: string;
   isAdmin: false;
+  orgName: string;
+  jobFunction: string;
   completionPercentage: number;
   totalAssignments: number;
   completedAssignments: number;
@@ -185,7 +188,7 @@ function AdminDashboardView({ data, userName }: { data: AdminDashboard; userName
   return (
     <div className="space-y-6 p-6">
       <div>
-        <h1 className="text-2xl font-bold" data-testid="text-dashboard-title">Audit Readiness</h1>
+        <h1 className="text-2xl font-bold" data-testid="text-dashboard-title">{data.orgName ? `${data.orgName} Audit Readiness` : "Audit Readiness"}</h1>
         <p className="text-muted-foreground">Welcome back, {userName}</p>
       </div>
 
@@ -447,11 +450,17 @@ function AdminDashboardView({ data, userName }: { data: AdminDashboard; userName
 }
 
 function StaffDashboardView({ data, userName }: { data: StaffDashboard; userName: string }) {
+  const subtitle = data.orgName
+    ? data.jobFunction
+      ? `${data.jobFunction} at ${data.orgName}`
+      : data.orgName
+    : "";
+
   return (
     <div className="space-y-6 p-6">
       <div>
-        <h1 className="text-2xl font-bold" data-testid="text-dashboard-title">My Dashboard</h1>
-        <p className="text-muted-foreground">Welcome back, {userName}</p>
+        <h1 className="text-2xl font-bold" data-testid="text-dashboard-title">Welcome Back, {userName}</h1>
+        {subtitle && <p className="text-muted-foreground">{subtitle}</p>}
       </div>
 
       <div className="grid gap-4 sm:grid-cols-3">

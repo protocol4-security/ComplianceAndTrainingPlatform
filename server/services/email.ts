@@ -277,7 +277,7 @@ export const emailService = {
     score: number
   ): Promise<void> {
     try {
-      const certsUrl = `${BASE_URL}/my-certificates`;
+      const certsUrl = `${BASE_URL}/app/certificates`;
       await sgMail.send({
         to: toEmail,
         from: FROM_EMAIL,

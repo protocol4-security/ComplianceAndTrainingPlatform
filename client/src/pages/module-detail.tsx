@@ -53,6 +53,17 @@ export default function ModuleDetailPage() {
   const [answers, setAnswers] = useState<Record<number, number>>({});
   const [quizResult, setQuizResult] = useState<QuizAttempt | null>(null);
 
+  const selectAnswer = (questionIndex: number, answerIndex: number) => {
+    setAnswers((prev) => ({ ...prev, [questionIndex]: answerIndex }));
+  };
+
+  const navigateToQuestion = (qIdx: number) => {
+    setCurrentQ(qIdx);
+    if (answers[qIdx] === undefined) {
+      selectAnswer(qIdx, 0);
+    }
+  };
+
   const { data, isLoading } = useQuery<ModuleDetailData>({
     queryKey: ["/api/modules", moduleId],
   });
@@ -90,7 +101,7 @@ export default function ModuleDetailPage() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/modules", moduleId] });
-      setAnswers({});
+      setAnswers({ 0: 0 });
       setCurrentQ(0);
       setView("quiz");
     },
@@ -285,7 +296,7 @@ export default function ModuleDetailPage() {
             <div className="flex justify-between">
               <Button
                 variant="outline"
-                onClick={() => setCurrentQ(Math.max(0, currentQ - 1))}
+                onClick={() => navigateToQuestion(Math.max(0, currentQ - 1))}
                 disabled={currentQ === 0}
                 data-testid="button-prev-question"
               >
@@ -294,7 +305,7 @@ export default function ModuleDetailPage() {
               </Button>
               {currentQ < totalQuestions - 1 ? (
                 <Button
-                  onClick={() => setCurrentQ(currentQ + 1)}
+                  onClick={() => navigateToQuestion(currentQ + 1)}
                   disabled={answers[currentQ] === undefined}
                   data-testid="button-next-question"
                 >
@@ -339,7 +350,7 @@ export default function ModuleDetailPage() {
                 Back to Module
               </Button>
               {!quizResult.passed && (
-                <Button onClick={() => { setAnswers({}); setCurrentQ(0); setView("quiz"); setQuizResult(null); }} data-testid="button-retake">
+                <Button onClick={() => { setAnswers({ 0: 0 }); setCurrentQ(0); setView("quiz"); setQuizResult(null); }} data-testid="button-retake">
                   <RotateCcw className="mr-2 h-4 w-4" />
                   Retake Quiz
                 </Button>

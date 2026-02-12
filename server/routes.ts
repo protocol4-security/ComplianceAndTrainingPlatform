@@ -2085,6 +2085,8 @@ export async function registerRoutes(
       return res.json({
         role: currentUser.role,
         isAdmin: false,
+        orgName: org?.name || "",
+        jobFunction: currentUser.jobFunction || "",
         completionPercentage,
         totalAssignments: total,
         completedAssignments: completed.length,
@@ -2329,6 +2331,7 @@ export async function registerRoutes(
     res.json({
       role: currentUser.role,
       isAdmin: true,
+      orgName: org?.name || "",
       auditReadinessPercent,
       auditExposureLevel,
       totalStaff: activeStaff.length,
