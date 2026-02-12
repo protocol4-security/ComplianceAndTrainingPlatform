@@ -1,0 +1,30 @@
+OSHA Exposure Control Plan (ECP) - 2026 Annual Review
+Perfect Smile Dental
+
+Reviewed: January 25, 2026
+Reviewed By: Dr. James Rivera, Maria Santos
+
+1. EXPOSURE DETERMINATION
+Job Classifications with Occupational Exposure:
+- Dentist: Direct patient contact, procedures
+- Hygienist: Direct patient contact, scaling, polishing
+- Dental Assistant: Chair-side assistance, instrument handling
+- Front Desk: Limited (emergency first aid only)
+
+2. ENGINEERING CONTROLS
+- Self-sheathing needles in use: YES
+- Sharps containers at each operatory: YES
+- Rubber dam isolation available: YES
+- High-volume evacuation: YES
+
+3. WORK PRACTICE CONTROLS
+- Hand hygiene protocol: Posted and enforced
+- PPE requirements: Documented per position
+- Instrument reprocessing: CDC guidelines followed
+
+4. POST-EXPOSURE PROCEDURES
+- Exposure incident report form: Current
+- Medical evaluation provider: Dallas Occupational Health
+- Follow-up protocol: Documented
+
+STATUS: Plan reviewed and updated. No changes required from previous year.

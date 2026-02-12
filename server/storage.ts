@@ -104,9 +104,11 @@ export interface IStorage {
 
   getEvidenceByInstance(taskInstanceId: string): Promise<ComplianceTaskEvidence[]>;
   getEvidenceByChecklistItem(checklistItemId: string): Promise<ComplianceTaskEvidence[]>;
+  getEvidenceByOrg(orgId: string): Promise<ComplianceTaskEvidence[]>;
   createEvidence(e: InsertComplianceTaskEvidence): Promise<ComplianceTaskEvidence>;
   getEvidence(id: string): Promise<ComplianceTaskEvidence | undefined>;
   deleteEvidence(id: string): Promise<void>;
+  getExportJob(id: string): Promise<ExportJob | undefined>;
 
   getCustomJobFunctionsByOrg(orgId: string): Promise<CustomJobFunction[]>;
   createCustomJobFunction(data: InsertCustomJobFunction): Promise<CustomJobFunction>;
@@ -460,6 +462,17 @@ export class DatabaseStorage implements IStorage {
     return db.select().from(complianceTaskEvidence)
       .where(eq(complianceTaskEvidence.checklistItemId, checklistItemId))
       .orderBy(desc(complianceTaskEvidence.createdAt));
+  }
+
+  async getEvidenceByOrg(orgId: string): Promise<ComplianceTaskEvidence[]> {
+    return db.select().from(complianceTaskEvidence)
+      .where(eq(complianceTaskEvidence.orgId, orgId))
+      .orderBy(desc(complianceTaskEvidence.createdAt));
+  }
+
+  async getExportJob(id: string): Promise<ExportJob | undefined> {
+    const [result] = await db.select().from(exportJobs).where(eq(exportJobs.id, id));
+    return result;
   }
 
   async createEvidence(e: InsertComplianceTaskEvidence): Promise<ComplianceTaskEvidence> {

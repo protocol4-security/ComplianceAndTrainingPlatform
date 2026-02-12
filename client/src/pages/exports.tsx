@@ -6,7 +6,7 @@ import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Download, Loader2, Package } from "lucide-react";
+import { Download, Loader2, Package, FileArchive } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest } from "@/lib/queryClient";
 import type { ExportJob } from "@shared/schema";
@@ -25,16 +25,21 @@ export default function ExportsPage() {
 
   const exportMutation = useMutation({
     mutationFn: async () => {
-      await apiRequest("POST", "/api/exports", { dateFrom, dateTo });
+      const res = await apiRequest("POST", "/api/exports", { dateFrom, dateTo });
+      return res.json();
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/exports"] });
-      toast({ title: "Audit pack export initiated" });
+      toast({ title: "Audit pack generated", description: "Your audit pack ZIP is ready for download." });
     },
     onError: (err: any) => {
       toast({ variant: "destructive", title: "Export failed", description: err.message });
     },
   });
+
+  const handleDownload = (exportId: string) => {
+    window.open(`/api/exports/${exportId}/download`, "_blank");
+  };
 
   if (isLoading) {
     return (
@@ -58,7 +63,7 @@ export default function ExportsPage() {
           <Package className="h-5 w-5 text-primary" />
           <div>
             <h3 className="font-semibold">Generate Audit Pack</h3>
-            <p className="text-sm text-muted-foreground">Includes compliance summary, training logs, certificates, and audit log</p>
+            <p className="text-sm text-muted-foreground">Includes compliance summary, staff roster, training records, certificates, evidence files, and audit log — all bundled as a downloadable ZIP</p>
           </div>
         </CardHeader>
         <CardContent className="space-y-4">
@@ -100,6 +105,7 @@ export default function ExportsPage() {
                 <TableHead>Date Range</TableHead>
                 <TableHead>Status</TableHead>
                 <TableHead>Created</TableHead>
+                <TableHead>Download</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -117,11 +123,26 @@ export default function ExportsPage() {
                   <TableCell className="text-sm text-muted-foreground">
                     {new Date(exp.createdAt).toLocaleString()}
                   </TableCell>
+                  <TableCell>
+                    {exp.status === "COMPLETED" && exp.zipPath ? (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => handleDownload(exp.id)}
+                        data-testid={`button-download-export-${exp.id}`}
+                      >
+                        <FileArchive className="mr-2 h-4 w-4" />
+                        Download ZIP
+                      </Button>
+                    ) : (
+                      <span className="text-sm text-muted-foreground">—</span>
+                    )}
+                  </TableCell>
                 </TableRow>
               ))}
               {(!exports || exports.length === 0) && (
                 <TableRow>
-                  <TableCell colSpan={3} className="py-12 text-center text-muted-foreground">
+                  <TableCell colSpan={4} className="py-12 text-center text-muted-foreground">
                     <Download className="mx-auto mb-2 h-8 w-8 opacity-50" />
                     No exports yet
                   </TableCell>

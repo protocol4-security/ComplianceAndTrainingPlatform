@@ -1,0 +1,25 @@
+Bloodborne Pathogen Training Verification - 2026
+Perfect Smile Dental
+
+Report Date: February 5, 2026
+
+EMPLOYEES WITH OCCUPATIONAL EXPOSURE
+NAME                 | JOB FUNCTION   | BBP TRAINING  | DATE COMPLETED
+---------------------|----------------|---------------|----------------
+Dr. James Rivera     | Dentist        | COMPLETE      | Jan 10, 2026
+Rachel Kim           | Hygienist      | COMPLETE      | Jan 12, 2026
+David Thompson       | Assistant      | COMPLETE      | Jan 11, 2026
+Maria Santos         | Office Manager | COMPLETE      | Jan 14, 2026
+Emily Carter         | Front Desk     | COMPLETE      | Jan 15, 2026
+
+TRAINING TOPICS COVERED
+- Bloodborne pathogen identification and transmission
+- OSHA Bloodborne Pathogens Standard (29 CFR 1910.1030)
+- Exposure Control Plan review
+- PPE selection and use
+- Sharps safety and disposal
+- Post-exposure procedures
+- Hepatitis B vaccination status
+
+ALL AT-RISK EMPLOYEES TRAINED: YES (5/5)
+DEFICIENCIES: None

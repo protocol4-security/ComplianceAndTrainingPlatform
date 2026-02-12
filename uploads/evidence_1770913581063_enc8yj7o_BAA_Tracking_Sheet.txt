@@ -1,0 +1,19 @@
+Business Associate Agreement (BAA) Tracking Sheet - 2026
+Perfect Smile Dental
+
+Last Reviewed: February 1, 2026
+Reviewed By: Maria Santos, Compliance Officer
+
+VENDOR                        | BAA STATUS  | EXPIRY       | PHI ACCESS
+------------------------------|-------------|--------------|------------
+Dentrix (Henry Schein)        | CURRENT     | Dec 31, 2027 | Full EHR
+Dexis Imaging                 | CURRENT     | Jun 30, 2027 | Imaging
+Delta Dental Insurance        | CURRENT     | Dec 31, 2026     | Claims
+Microsoft 365 (BAA)           | CURRENT     | Ongoing      | Email
+Iron Mountain                 | CURRENT     | Mar 31, 2027 | Offsite backup
+Stericycle                    | CURRENT     | Dec 31, 2026     | Waste disposal
+Patient Engage Portal         | CURRENT     | Dec 31, 2027 | Portal
+
+TOTAL VENDORS: 7
+BAAs CURRENT: 7/7 (100%)
+ACTION ITEMS: None - all agreements are current.

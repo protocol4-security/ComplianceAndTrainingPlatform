@@ -1,0 +1,26 @@
+HIPAA Risk Assessment Report - 2026
+Perfect Smile Dental | 456 Oak Avenue, Suite 100, Dallas, TX 75201
+
+Assessment Date: January 15, 2026
+Conducted By: Dr. James Rivera, Maria Santos (Compliance Officer)
+
+EXECUTIVE SUMMARY
+This annual risk assessment evaluates all systems that create, receive, maintain, or transmit electronic Protected Health Information (ePHI).
+
+SYSTEMS REVIEWED
+1. Practice Management Software (Dentrix) - Risk: LOW
+2. Digital Imaging System (Dexis) - Risk: LOW
+3. Patient Portal (Patient Engage) - Risk: LOW
+4. Email Communications (Microsoft 365, encrypted) - Risk: LOW
+5. EHR Backup (encrypted cloud) - Risk: LOW
+
+IDENTIFIED RISKS & MITIGATION
+- All workstations have automatic screen lock (2 min timeout) - MITIGATED
+- Firewall and antivirus updated quarterly - MITIGATED
+- Staff access reviewed semi-annually - MITIGATED
+- Physical access controlled via keycard - MITIGATED
+
+CONCLUSION: Overall risk level is LOW. All identified risks have been mitigated with appropriate safeguards.
+
+Signed: Dr. James Rivera, Owner
+Date: January 15, 2026

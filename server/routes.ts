@@ -6,6 +6,7 @@ import crypto from "crypto";
 import multer from "multer";
 import path from "path";
 import fs from "fs";
+import archiver from "archiver";
 import { storage } from "./storage";
 import { seedDatabase, ensureYearlyTaskInstances } from "./seed";
 import { emailService } from "./services/email";
@@ -2319,22 +2320,165 @@ export async function registerRoutes(
   app.post("/api/exports", requireRole("OWNER", "OFFICE_ADMIN", "COMPLIANCE_OFFICER"), async (req, res) => {
     try {
       const { dateFrom, dateTo } = req.body;
+      const orgId = req.session.orgId!;
+      const org = await storage.getOrganization(orgId);
+      const staff = await storage.getUsersByOrg(orgId);
+      const allModules = await storage.getAllModules();
+      const assignments = await storage.getAssignmentsByOrg(orgId);
+      const certificates = await storage.getCertificatesByOrg(orgId);
+      const auditEvents = await storage.getAuditEventsByOrg(orgId);
+      const currentYear = new Date().getFullYear();
+      const taskInstances = await storage.getComplianceTaskInstancesByOrg(orgId, currentYear);
+      const templates = await storage.getAllComplianceTaskTemplates();
+      const evidenceRecords = await storage.getEvidenceByOrg(orgId);
+
+      const exportsDir = path.join(process.cwd(), "exports");
+      if (!fs.existsSync(exportsDir)) fs.mkdirSync(exportsDir, { recursive: true });
+
+      const zipFileName = `audit_pack_${orgId}_${Date.now()}.zip`;
+      const zipFilePath = path.join(exportsDir, zipFileName);
+      const output = fs.createWriteStream(zipFilePath);
+      const archive = archiver("zip", { zlib: { level: 9 } });
+
+      await new Promise<void>((resolve, reject) => {
+        output.on("close", resolve);
+        archive.on("error", reject);
+        archive.pipe(output);
+
+        const orgName = org?.name || "Organization";
+        const dateRange = `${dateFrom || "Start"} to ${dateTo || "Present"}`;
+
+        const summary = [
+          `COMPLIANCE AUDIT PACK`,
+          `Organization: ${orgName}`,
+          `Date Range: ${dateRange}`,
+          `Generated: ${new Date().toISOString()}`,
+          ``,
+          `=== ORGANIZATION SUMMARY ===`,
+          `Name: ${orgName}`,
+          `Address: ${org?.address || "N/A"}`,
+          `Active Staff: ${staff.filter(s => s.isActive).length}`,
+          `Total Staff: ${staff.length}`,
+          ``,
+          `=== STAFF ROSTER ===`,
+          ...staff.map(s => `${s.name} | ${s.email} | ${s.role} | ${s.jobFunction || "N/A"} | ${s.isActive ? "Active" : "Inactive"}`),
+          ``,
+          `=== TRAINING ASSIGNMENTS ===`,
+          `Total Assignments: ${assignments.length}`,
+          `Completed: ${assignments.filter(a => a.status === "COMPLETED").length}`,
+          `In Progress: ${assignments.filter(a => a.status === "IN_PROGRESS").length}`,
+          `Not Started: ${assignments.filter(a => a.status === "NOT_STARTED").length}`,
+          `Overdue: ${assignments.filter(a => a.status === "OVERDUE").length}`,
+          ``,
+          `--- Assignment Details ---`,
+          ...assignments.map(a => {
+            const user = staff.find(s => s.id === a.userId);
+            const mod = allModules.find(m => m.id === a.moduleTemplateId);
+            return `${user?.name || "Unknown"} | ${mod?.title || "Unknown Module"} | ${a.status} | Due: ${a.dueDate ? new Date(a.dueDate).toLocaleDateString() : "N/A"}`;
+          }),
+          ``,
+          `=== CERTIFICATES ===`,
+          `Total Certificates: ${certificates.length}`,
+          ``,
+          ...certificates.map(c => {
+            const user = staff.find(s => s.id === c.userId);
+            const mod = allModules.find(m => m.id === c.moduleTemplateId);
+            return `${c.certificateNumber} | ${user?.name || "Unknown"} | ${mod?.title || "Unknown Module"} | ${new Date(c.issuedAt).toLocaleDateString()}`;
+          }),
+          ``,
+          `=== COMPLIANCE TASKS (${currentYear}) ===`,
+          ...taskInstances.map(ti => {
+            const tmpl = templates.find(t => t.id === ti.templateId);
+            return `${tmpl?.title || "Unknown"} | ${ti.status} | Due: ${ti.dueDate ? new Date(ti.dueDate).toLocaleDateString() : "N/A"}`;
+          }),
+          ``,
+          `=== EVIDENCE FILES ===`,
+          `Total Evidence Documents: ${evidenceRecords.length}`,
+          ``,
+          ...evidenceRecords.map(e => `${e.fileName} | Uploaded: ${new Date(e.createdAt).toLocaleDateString()} | Size: ${(e.fileSize / 1024).toFixed(1)} KB`),
+          ``,
+          `=== AUDIT LOG (Last 100 Events) ===`,
+          ...auditEvents.slice(0, 100).map(ae => `${new Date(ae.createdAt).toISOString()} | ${ae.type} | ${JSON.stringify(ae.metadata || {})}`),
+        ].join("\n");
+
+        archive.append(summary, { name: "compliance_summary.txt" });
+
+        const staffCsv = [
+          "Name,Email,Role,Job Function,Hire Date,Active",
+          ...staff.map(s => `"${s.name}","${s.email}","${s.role}","${s.jobFunction || ""}","${s.hireDate ? new Date(s.hireDate).toLocaleDateString() : ""}","${s.isActive}"`)
+        ].join("\n");
+        archive.append(staffCsv, { name: "staff_roster.csv" });
+
+        const trainingCsv = [
+          "Staff Name,Module,Status,Due Date,Track",
+          ...assignments.map(a => {
+            const user = staff.find(s => s.id === a.userId);
+            const mod = allModules.find(m => m.id === a.moduleTemplateId);
+            return `"${user?.name || "Unknown"}","${mod?.title || "Unknown"}","${a.status}","${a.dueDate ? new Date(a.dueDate).toLocaleDateString() : ""}","${mod?.track || ""}"`;
+          })
+        ].join("\n");
+        archive.append(trainingCsv, { name: "training_records.csv" });
+
+        const certsCsv = [
+          "Certificate Number,Staff Name,Module,Issued Date",
+          ...certificates.map(c => {
+            const user = staff.find(s => s.id === c.userId);
+            const mod = allModules.find(m => m.id === c.moduleTemplateId);
+            return `"${c.certificateNumber}","${user?.name || "Unknown"}","${mod?.title || "Unknown"}","${new Date(c.issuedAt).toLocaleDateString()}"`;
+          })
+        ].join("\n");
+        archive.append(certsCsv, { name: "certificates.csv" });
+
+        for (const ev of evidenceRecords) {
+          const evidencePath = path.join(uploadsDir, ev.filePath);
+          if (fs.existsSync(evidencePath)) {
+            archive.file(evidencePath, { name: `evidence/${ev.fileName}` });
+          }
+        }
+
+        archive.finalize();
+      });
+
       const exportJob = await storage.createExportJob({
-        orgId: req.session.orgId!,
+        orgId,
         requestedByUserId: req.session.userId!,
         dateFrom: dateFrom ? new Date(dateFrom) : null,
         dateTo: dateTo ? new Date(dateTo) : null,
         status: "COMPLETED",
+        zipPath: zipFileName,
       });
 
       await storage.createAuditEvent({
-        orgId: req.session.orgId!,
+        orgId,
         actorUserId: req.session.userId!,
         type: "AUDIT_PACK_EXPORTED",
-        metadata: { dateFrom, dateTo },
+        metadata: { dateFrom, dateTo, exportId: exportJob.id, evidenceCount: evidenceRecords.length },
       });
 
       res.json(exportJob);
+    } catch (err: any) {
+      console.error("Export error:", err);
+      res.status(400).json({ message: err.message });
+    }
+  });
+
+  app.get("/api/exports/:exportId/download", requireRole("OWNER", "OFFICE_ADMIN", "COMPLIANCE_OFFICER"), async (req, res) => {
+    try {
+      const exportJob = await storage.getExportJob(req.params.exportId);
+      if (!exportJob || exportJob.orgId !== req.session.orgId!) {
+        return res.status(404).json({ message: "Export not found" });
+      }
+      if (!exportJob.zipPath) {
+        return res.status(404).json({ message: "No download file available for this export" });
+      }
+      const zipFilePath = path.join(process.cwd(), "exports", exportJob.zipPath);
+      if (!fs.existsSync(zipFilePath)) {
+        return res.status(404).json({ message: "Export file no longer available" });
+      }
+      const org = await storage.getOrganization(req.session.orgId!);
+      const orgSlug = (org?.name || "org").replace(/[^a-zA-Z0-9]/g, "_").toLowerCase();
+      const downloadName = `audit_pack_${orgSlug}_${new Date(exportJob.createdAt).toISOString().split("T")[0]}.zip`;
+      res.download(zipFilePath, downloadName);
     } catch (err: any) {
       res.status(400).json({ message: err.message });
     }

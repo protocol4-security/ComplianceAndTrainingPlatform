@@ -1,0 +1,24 @@
+Hazardous Chemical Inventory - 2026
+Perfect Smile Dental
+
+Last Updated: January 28, 2026
+Reviewed By: Maria Santos
+
+CHEMICAL                      | LOCATION      | SDS CURRENT | HAZARD CLASS
+------------------------------|---------------|-------------|---------------
+Sodium Hypochlorite (bleach)  | Sterilization | YES         | Corrosive
+Glutaraldehyde (Cidex)        | Sterilization | YES         | Toxic/Irritant
+Isopropyl Alcohol 70%         | Operatories   | YES         | Flammable
+Hydrogen Peroxide 3%          | Operatories   | YES         | Oxidizer
+Composite Resin Materials     | Lab           | YES         | Irritant
+Phosphoric Acid Etch          | Operatories   | YES         | Corrosive
+Dental Impression Materials   | Operatories   | YES         | Irritant
+Surface Disinfectant (CaviCide)| All areas    | YES         | Irritant
+
+TOTAL CHEMICALS: 8
+SDS SHEETS CURRENT: 8/8 (100%)
+SDS BINDER LOCATION: Front desk and sterilization area
+LABELING COMPLIANT: YES
+
+HazCom Training: All staff trained during annual OSHA training.
+Program Status: COMPLIANT

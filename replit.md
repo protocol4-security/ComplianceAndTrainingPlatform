@@ -184,7 +184,15 @@ Protocol4 Compliance is a multi-tenant SaaS web app for dental offices providing
   - All 8 compliance task instances completed with all checklist items checked
   - Compliance officer designated
   - Dashboard shows: 100% audit readiness, LOW exposure, "All Clear" card
+  - 7 sample evidence files seeded (HIPAA risk assessment, NPP, BAA tracking, training reports, ECP, BBP training, chemical inventory)
   - Login: compliant@protocol4.com / demo123
+- Added Audit Pack ZIP Export:
+  - POST /api/exports now generates a real ZIP file containing: compliance_summary.txt, staff_roster.csv, training_records.csv, certificates.csv, and evidence/ folder with all uploaded evidence files
+  - GET /api/exports/:exportId/download serves the ZIP file for download
+  - Export history table shows Download ZIP button on each completed export
+  - exportJobs.zipPath field stores the filename of the generated ZIP
+  - Uses archiver package for ZIP generation
+  - Evidence files from compliance tasks included in audit pack automatically
 
 ## Demo Accounts
 - **Bright Smile Dental** (partial compliance): demo@protocol4.com / demo123
