@@ -403,7 +403,7 @@ export default function TaskDetailPage() {
                     data-testid={`button-upload-evidence-${item.id}`}
                   >
                     <Upload className="h-3 w-3 mr-1" />
-                    Upload
+                    Re-upload
                   </Button>
                 </div>
 
