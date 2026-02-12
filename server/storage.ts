@@ -107,7 +107,7 @@ export interface IStorage {
 
   getEvidenceByInstance(taskInstanceId: string): Promise<ComplianceTaskEvidence[]>;
   getEvidenceByChecklistItem(checklistItemId: string): Promise<ComplianceTaskEvidence[]>;
-  getEvidenceByOrg(orgId: string): Promise<ComplianceTaskEvidence[]>;
+  getEvidenceByOrg(orgId: string, dateFrom?: Date, dateTo?: Date): Promise<ComplianceTaskEvidence[]>;
   createEvidence(e: InsertComplianceTaskEvidence): Promise<ComplianceTaskEvidence>;
   getEvidence(id: string): Promise<ComplianceTaskEvidence | undefined>;
   deleteEvidence(id: string): Promise<void>;
@@ -486,9 +486,12 @@ export class DatabaseStorage implements IStorage {
       .orderBy(desc(complianceTaskEvidence.createdAt));
   }
 
-  async getEvidenceByOrg(orgId: string): Promise<ComplianceTaskEvidence[]> {
+  async getEvidenceByOrg(orgId: string, dateFrom?: Date, dateTo?: Date): Promise<ComplianceTaskEvidence[]> {
+    const conditions = [eq(complianceTaskEvidence.orgId, orgId)];
+    if (dateFrom) conditions.push(gte(complianceTaskEvidence.createdAt, dateFrom));
+    if (dateTo) conditions.push(lte(complianceTaskEvidence.createdAt, dateTo));
     return db.select().from(complianceTaskEvidence)
-      .where(eq(complianceTaskEvidence.orgId, orgId))
+      .where(and(...conditions))
       .orderBy(desc(complianceTaskEvidence.createdAt));
   }
 

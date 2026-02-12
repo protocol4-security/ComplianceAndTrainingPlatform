@@ -2533,10 +2533,21 @@ export async function registerRoutes(
       const assignments = await storage.getAssignmentsByOrg(orgId);
       const certificates = await storage.getCertificatesByOrg(orgId);
       const auditEvents = await storage.getAuditEventsByOrg(orgId);
-      const currentYear = new Date().getFullYear();
-      const taskInstances = await storage.getComplianceTaskInstancesByOrg(orgId, currentYear);
+      const dateFromParsed = dateFrom ? new Date(dateFrom) : undefined;
+      const dateToParsed = dateTo ? new Date(dateTo) : undefined;
+      if (dateToParsed) {
+        dateToParsed.setHours(23, 59, 59, 999);
+      }
+      const exportYear = dateFromParsed ? dateFromParsed.getFullYear() : new Date().getFullYear();
+      const allTaskInstances = await storage.getComplianceTaskInstancesByOrg(orgId);
+      const taskInstances = allTaskInstances.filter(ti => {
+        if (dateFromParsed && ti.dueDate && new Date(ti.dueDate) < dateFromParsed) return false;
+        if (dateToParsed && ti.dueDate && new Date(ti.dueDate) > dateToParsed) return false;
+        if (!ti.dueDate && ti.year !== exportYear) return false;
+        return true;
+      });
       const templates = await storage.getAllComplianceTaskTemplates();
-      const evidenceRecords = await storage.getEvidenceByOrg(orgId);
+      const evidenceRecords = await storage.getEvidenceByOrg(orgId, dateFromParsed, dateToParsed);
 
       const exportsDir = path.join(process.cwd(), "exports");
       if (!fs.existsSync(exportsDir)) fs.mkdirSync(exportsDir, { recursive: true });
@@ -2592,7 +2603,7 @@ export async function registerRoutes(
             return `${c.certificateNumber} | ${user?.name || "Unknown"} | ${mod?.title || "Unknown Module"} | ${new Date(c.issuedAt).toLocaleDateString()}`;
           }),
           ``,
-          `=== COMPLIANCE TASKS (${currentYear}) ===`,
+          `=== COMPLIANCE TASKS (${dateFrom || exportYear} - ${dateTo || exportYear}) ===`,
           ...taskInstances.map(ti => {
             const tmpl = templates.find(t => t.id === ti.templateId);
             return `${tmpl?.title || "Unknown"} | ${ti.status} | Due: ${ti.dueDate ? new Date(ti.dueDate).toLocaleDateString() : "N/A"}`;
@@ -2635,10 +2646,20 @@ export async function registerRoutes(
         ].join("\n");
         archive.append(certsCsv, { name: "certificates.csv" });
 
+        const usedNames = new Set<string>();
         for (const ev of evidenceRecords) {
           const evidencePath = path.join(uploadsDir, ev.filePath);
           if (fs.existsSync(evidencePath)) {
-            archive.file(evidencePath, { name: `evidence/${ev.fileName}` });
+            let archiveName = ev.fileName;
+            if (usedNames.has(archiveName)) {
+              const ext = archiveName.includes(".") ? archiveName.substring(archiveName.lastIndexOf(".")) : "";
+              const base = archiveName.includes(".") ? archiveName.substring(0, archiveName.lastIndexOf(".")) : archiveName;
+              let counter = 2;
+              while (usedNames.has(`${base}_${counter}${ext}`)) counter++;
+              archiveName = `${base}_${counter}${ext}`;
+            }
+            usedNames.add(archiveName);
+            archive.file(evidencePath, { name: `evidence/${archiveName}` });
           }
         }
 
