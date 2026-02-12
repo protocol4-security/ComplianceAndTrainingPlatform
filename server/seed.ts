@@ -3,8 +3,8 @@ import fs from "fs";
 import path from "path";
 import { storage } from "./storage";
 import { db } from "./db";
-import { users } from "@shared/schema";
-import { eq } from "drizzle-orm";
+import { users, complianceChecklistItemTemplates } from "@shared/schema";
+import { eq, and, isNull } from "drizzle-orm";
 
 interface SeedModule {
   track: "HIPAA" | "OSHA";
@@ -859,6 +859,42 @@ export async function seedLibraryModules() {
   console.log(`Library modules seeded: ${created} created, ${updated} updated.`);
 }
 
+const evidenceGuidanceMap: Record<string, string> = {
+  "Create risk mitigation plan": "Upload a document listing each identified risk, its severity level, and the specific steps your office will take to address it. Include responsible parties and target dates. PDF or Word format preferred.",
+  "Upload completed risk assessment report": "Upload the full risk assessment report covering all systems that handle ePHI. Should include: systems inventory, threat analysis, vulnerability assessment, risk levels, and current safeguards. Signed and dated by the assessor.",
+  "Upload updated NPP document": "Upload your current Notice of Privacy Practices (NPP). Must include: effective date, uses/disclosures of PHI, patient rights, breach notification procedures, and privacy officer contact information. PDF format preferred.",
+  "Renew or update expired BAAs": "Upload signed copies of any renewed or updated Business Associate Agreements. Each BAA should identify the vendor, scope of PHI access, security obligations, and breach notification requirements.",
+  "Upload BAA tracking spreadsheet": "Upload a spreadsheet or document listing all vendors with PHI access. Include: vendor name, BAA status (current/expired), expiration date, type of PHI accessed, and date last reviewed. CSV, Excel, or PDF format.",
+  "Export training completion report": "Upload a training completion report showing all staff members, their assigned HIPAA modules, completion dates, and quiz scores. Can be exported from the Training page in Protocol4 or uploaded as a separate document.",
+  "Export BBP training completion records": "Upload Bloodborne Pathogen training completion records for all at-risk employees. Should include: employee name, job classification, training date, and trainer name. PDF or spreadsheet format.",
+  "Upload updated chemical inventory list": "Upload a complete inventory of all hazardous chemicals in your office. Include: product name, manufacturer, SDS availability status, location stored, and date last reviewed. Spreadsheet or PDF format.",
+  "Verify fire extinguisher inspections are current": "Upload fire extinguisher inspection tags or a log showing monthly visual inspections and annual professional inspections. Include: extinguisher location, inspection date, inspector name, and pass/fail status.",
+  "Upload updated emergency action plan": "Upload your current Emergency Action Plan document. Should include: evacuation routes, assembly points, emergency contacts, staff role assignments, and date of last drill. PDF format preferred.",
+  "Upload updated Exposure Control Plan": "Upload the reviewed Exposure Control Plan (ECP). Must include: exposure determination by job classification, schedule of implementation, hepatitis B vaccination policy, post-exposure procedures, and annual review date. Signed by the reviewer.",
+};
+
+async function backfillEvidenceGuidance() {
+  const templates = await db.select().from(complianceChecklistItemTemplates)
+    .where(and(
+      eq(complianceChecklistItemTemplates.requiresEvidence, true),
+      isNull(complianceChecklistItemTemplates.evidenceGuidance)
+    ));
+
+  let updated = 0;
+  for (const t of templates) {
+    const guidance = evidenceGuidanceMap[t.label];
+    if (guidance) {
+      await db.update(complianceChecklistItemTemplates)
+        .set({ evidenceGuidance: guidance })
+        .where(eq(complianceChecklistItemTemplates.id, t.id));
+      updated++;
+    }
+  }
+  if (updated > 0) {
+    console.log(`Backfilled evidence guidance for ${updated} checklist item templates.`);
+  }
+}
+
 export async function seedDatabase() {
   const platformAdmin = await storage.getUserByEmail("platform@protocol4.com");
   if (!platformAdmin) {
@@ -878,6 +914,8 @@ export async function seedDatabase() {
     });
     console.log("Platform admin seeded: platform@protocol4.com / platform123");
   }
+
+  await backfillEvidenceGuidance();
 
   const existing = await storage.getUserByEmail("demo@protocol4.com");
   if (existing) {
