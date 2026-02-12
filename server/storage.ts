@@ -65,6 +65,7 @@ export interface IStorage {
   getAssignmentsByUser(userId: string): Promise<Assignment[]>;
   getAssignmentByUserAndModule(userId: string, moduleId: string): Promise<Assignment | undefined>;
   updateAssignment(id: string, data: Partial<InsertAssignment>): Promise<Assignment>;
+  deleteAssignment(id: string): Promise<void>;
 
   createQuizAttempt(a: InsertQuizAttempt): Promise<QuizAttempt>;
   getAttemptsByAssignment(assignmentId: string): Promise<QuizAttempt[]>;
@@ -309,6 +310,10 @@ export class DatabaseStorage implements IStorage {
   async updateAssignment(id: string, data: Partial<InsertAssignment>): Promise<Assignment> {
     const [result] = await db.update(assignments).set({ ...data, updatedAt: new Date() }).where(eq(assignments.id, id)).returning();
     return result;
+  }
+
+  async deleteAssignment(id: string): Promise<void> {
+    await db.delete(assignments).where(eq(assignments.id, id));
   }
 
   async createQuizAttempt(a: InsertQuizAttempt): Promise<QuizAttempt> {

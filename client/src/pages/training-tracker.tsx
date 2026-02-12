@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
@@ -8,7 +8,10 @@ import { Progress } from "@/components/ui/progress";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { Search, Users, CheckCircle, AlertTriangle, Clock, Award, Eye } from "lucide-react";
+import { Search, Users, CheckCircle, AlertTriangle, Clock, Award, Eye, X, Loader2 } from "lucide-react";
+import { useToast } from "@/hooks/use-toast";
+import { apiRequest } from "@/lib/queryClient";
+import { useAuth } from "@/lib/auth";
 
 interface TrackerModule {
   assignmentId: string;
@@ -58,6 +61,30 @@ const statusBadge = (status: string) => {
 export default function TrainingTrackerPage() {
   const [search, setSearch] = useState("");
   const [selectedUser, setSelectedUser] = useState<TrackerUser | null>(null);
+  const { toast } = useToast();
+  const queryClient = useQueryClient();
+  const { user: currentUser } = useAuth();
+  const isAdmin = currentUser?.role === "OWNER" || currentUser?.role === "OFFICE_ADMIN" || currentUser?.role === "COMPLIANCE_OFFICER";
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+
+  const unassignMutation = useMutation({
+    mutationFn: async (assignmentId: string) => {
+      setDeletingId(assignmentId);
+      await apiRequest("DELETE", `/api/assignments/${assignmentId}`);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/training/tracker"] });
+      if (selectedUser) {
+        setSelectedUser(prev => prev ? { ...prev, modules: prev.modules.filter(m => m.assignmentId !== deletingId) } : null);
+      }
+      toast({ title: "Training unassigned" });
+      setDeletingId(null);
+    },
+    onError: (err: any) => {
+      toast({ variant: "destructive", title: "Failed to unassign", description: err.message });
+      setDeletingId(null);
+    },
+  });
 
   const { data, isLoading } = useQuery<TrackerData>({ queryKey: ["/api/training/tracker"] });
 
@@ -265,6 +292,21 @@ export default function TrainingTrackerPage() {
                       <div className="flex items-center gap-2">
                         {mod.hasCertificate && <Award className="h-4 w-4 text-blue-600 dark:text-blue-400" />}
                         {statusBadge(mod.status)}
+                        {isAdmin && (
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            onClick={() => unassignMutation.mutate(mod.assignmentId)}
+                            disabled={unassignMutation.isPending && deletingId === mod.assignmentId}
+                            data-testid={`button-unassign-${mod.assignmentId}`}
+                          >
+                            {unassignMutation.isPending && deletingId === mod.assignmentId ? (
+                              <Loader2 className="h-4 w-4 animate-spin" />
+                            ) : (
+                              <X className="h-4 w-4" />
+                            )}
+                          </Button>
+                        )}
                       </div>
                     </div>
                   ))}

@@ -655,9 +655,19 @@ export async function registerRoutes(
       moduleTrack: moduleMap[c.moduleTemplateId]?.track || "HIPAA",
     }));
 
+    const enrichedAssignments = assignments.map(a => ({
+      id: a.id,
+      moduleId: a.moduleTemplateId,
+      moduleTitle: moduleMap[a.moduleTemplateId]?.title || "Unknown Module",
+      moduleTrack: moduleMap[a.moduleTemplateId]?.moduleTrack || moduleMap[a.moduleTemplateId]?.track || "HIPAA",
+      status: a.status,
+      dueDate: a.dueDate ? a.dueDate.toISOString() : null,
+    }));
+
     res.json({
       user: safeUser,
       certificates: enrichedCerts,
+      assignments: enrichedAssignments,
       assignmentCount: assignments.length,
       completedCount: assignments.filter(a => a.status === "COMPLETED").length,
     });
@@ -1740,6 +1750,120 @@ export async function registerRoutes(
       });
 
       res.json({ assigned: created, skipped, total: targetUsers.length, modules: trackModules.length });
+    } catch (err: any) {
+      res.status(400).json({ message: err.message });
+    }
+  });
+
+  app.delete("/api/assignments/:id", requireRole("OWNER", "OFFICE_ADMIN", "COMPLIANCE_OFFICER"), async (req, res) => {
+    try {
+      const assignment = await storage.getAssignment(req.params.id);
+      if (!assignment || assignment.orgId !== req.session.orgId) {
+        return res.status(404).json({ message: "Assignment not found" });
+      }
+
+      await storage.deleteAssignment(req.params.id);
+
+      await storage.createAuditEvent({
+        orgId: req.session.orgId!,
+        actorUserId: req.session.userId!,
+        type: "ASSIGNMENT_DELETED",
+        metadata: { assignmentId: req.params.id, userId: assignment.userId, moduleTemplateId: assignment.moduleTemplateId },
+      });
+
+      res.json({ ok: true });
+    } catch (err: any) {
+      res.status(400).json({ message: err.message });
+    }
+  });
+
+  app.post("/api/assignments/entire-office", requireRole("OWNER", "OFFICE_ADMIN", "COMPLIANCE_OFFICER"), async (req, res) => {
+    try {
+      const schema = z.object({
+        moduleTemplateId: z.string().min(1, "Select a module"),
+        dueDate: z.string().optional(),
+      });
+      const data = schema.parse(req.body);
+      const staff = await storage.getUsersByOrg(req.session.orgId!);
+      const activeStaff = staff.filter(s => s.isActive);
+
+      let assigned = 0;
+      let skipped = 0;
+
+      for (const user of activeStaff) {
+        const existing = await storage.getAssignmentByUserAndModule(user.id, data.moduleTemplateId);
+        if (existing && existing.status === "COMPLETED") { skipped++; continue; }
+        if (existing) { skipped++; continue; }
+
+        await storage.createAssignment({
+          orgId: req.session.orgId!,
+          userId: user.id,
+          moduleTemplateId: data.moduleTemplateId,
+          dueDate: data.dueDate ? new Date(data.dueDate) : null,
+          status: "NOT_STARTED",
+        });
+        assigned++;
+      }
+
+      const mod = await storage.getModule(data.moduleTemplateId);
+      await storage.createAuditEvent({
+        orgId: req.session.orgId!,
+        actorUserId: req.session.userId!,
+        type: "ASSIGNMENT_CREATED",
+        metadata: { module: mod?.title, method: "entire-office", assigned, skipped },
+      });
+
+      res.json({ assigned, skipped });
+    } catch (err: any) {
+      res.status(400).json({ message: err.message });
+    }
+  });
+
+  app.post("/api/assignments/entire-office/by-track", requireRole("OWNER", "OFFICE_ADMIN", "COMPLIANCE_OFFICER"), async (req, res) => {
+    try {
+      const schema = z.object({
+        track: z.string().min(1, "Select a track"),
+        dueDate: z.string().optional(),
+      });
+      const data = schema.parse(req.body);
+      const allModules = await storage.getPublishedModulesForOrg(req.session.orgId!);
+      const trackModules = allModules.filter(m => (m.moduleTrack || m.track) === data.track);
+
+      if (trackModules.length === 0) {
+        return res.status(400).json({ message: `No published modules found for track "${data.track}"` });
+      }
+
+      const staff = await storage.getUsersByOrg(req.session.orgId!);
+      const activeStaff = staff.filter(s => s.isActive);
+
+      let assigned = 0;
+      let skipped = 0;
+
+      for (const user of activeStaff) {
+        for (const mod of trackModules) {
+          const existing = await storage.getAssignmentByUserAndModule(user.id, mod.id);
+          if (existing && existing.status === "COMPLETED") { skipped++; continue; }
+          if (existing) { skipped++; continue; }
+
+          await storage.createAssignment({
+            orgId: req.session.orgId!,
+            userId: user.id,
+            moduleTemplateId: mod.id,
+            dueDate: data.dueDate ? new Date(data.dueDate) : null,
+            status: "NOT_STARTED",
+          });
+          assigned++;
+        }
+      }
+
+      await storage.createAuditEvent({
+        orgId: req.session.orgId!,
+        actorUserId: req.session.userId!,
+        type: "ASSIGNMENT_CREATED",
+        metadata: { track: data.track, method: "entire-office-by-track", modulesInTrack: trackModules.length, assigned, skipped },
+      });
+
+      res.json({ assigned, skipped, modules: trackModules.length, users: activeStaff.length });
     } catch (err: any) {
       res.status(400).json({ message: err.message });
     }

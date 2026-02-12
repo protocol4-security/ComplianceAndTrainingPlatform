@@ -84,8 +84,13 @@ export default function TrainingPage() {
   const [, navigate] = useLocation();
   const [assignOpen, setAssignOpen] = useState(false);
   const [assignByRoleOpen, setAssignByRoleOpen] = useState(false);
+  const [assignEntireOfficeOpen, setAssignEntireOfficeOpen] = useState(false);
   const [assignMode, setAssignMode] = useState<"module" | "track">("module");
   const [assignByRoleMode, setAssignByRoleMode] = useState<"module" | "track">("module");
+  const [assignEntireOfficeMode, setAssignEntireOfficeMode] = useState<"module" | "track">("module");
+  const [entireOfficeModuleId, setEntireOfficeModuleId] = useState("");
+  const [entireOfficeTrack, setEntireOfficeTrack] = useState("");
+  const [entireOfficeDueDate, setEntireOfficeDueDate] = useState("");
   const isAdmin = user?.role === "OWNER" || user?.role === "OFFICE_ADMIN" || user?.role === "COMPLIANCE_OFFICER";
 
   const assignAtHireMutation = useMutation({
@@ -216,6 +221,50 @@ export default function TrainingPage() {
       toast({
         title: "Track assigned by role",
         description: `${result.assigned} assignment(s) created across ${result.modules} module(s)${result.skipped > 0 ? `, ${result.skipped} already completed` : ""}`,
+      });
+    },
+    onError: (err: any) => {
+      toast({ variant: "destructive", title: "Failed", description: err.message });
+    },
+  });
+
+  const assignEntireOfficeMutation = useMutation({
+    mutationFn: async (data: { moduleTemplateId: string; dueDate?: string }) => {
+      const res = await apiRequest("POST", "/api/assignments/entire-office", data);
+      return res.json();
+    },
+    onSuccess: (result) => {
+      queryClient.invalidateQueries({ queryKey: ["/api/assignments"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/dashboard"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/training/tracker"] });
+      setAssignEntireOfficeOpen(false);
+      setEntireOfficeModuleId("");
+      setEntireOfficeDueDate("");
+      toast({
+        title: "Assigned to entire office",
+        description: `${result.assigned} assignment(s) created${result.skipped > 0 ? `, ${result.skipped} skipped` : ""}`,
+      });
+    },
+    onError: (err: any) => {
+      toast({ variant: "destructive", title: "Failed", description: err.message });
+    },
+  });
+
+  const assignEntireOfficeByTrackMutation = useMutation({
+    mutationFn: async (data: { track: string; dueDate?: string }) => {
+      const res = await apiRequest("POST", "/api/assignments/entire-office/by-track", data);
+      return res.json();
+    },
+    onSuccess: (result) => {
+      queryClient.invalidateQueries({ queryKey: ["/api/assignments"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/dashboard"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/training/tracker"] });
+      setAssignEntireOfficeOpen(false);
+      setEntireOfficeTrack("");
+      setEntireOfficeDueDate("");
+      toast({
+        title: "Track assigned to entire office",
+        description: `${result.assigned} assignment(s) created across ${result.modules} module(s)${result.skipped > 0 ? `, ${result.skipped} skipped` : ""}`,
       });
     },
     onError: (err: any) => {
@@ -575,6 +624,79 @@ export default function TrainingPage() {
                         </Button>
                       </form>
                     </Form>
+                  </TabsContent>
+                </Tabs>
+              </DialogContent>
+            </Dialog>
+
+            <Dialog open={assignEntireOfficeOpen} onOpenChange={(open) => { setAssignEntireOfficeOpen(open); if (!open) { setAssignEntireOfficeMode("module"); setEntireOfficeModuleId(""); setEntireOfficeTrack(""); setEntireOfficeDueDate(""); } }}>
+              <DialogTrigger asChild>
+                <Button variant="outline" data-testid="button-assign-entire-office">
+                  <Users className="mr-2 h-4 w-4" />
+                  Assign to Entire Office
+                </Button>
+              </DialogTrigger>
+              <DialogContent className="max-w-md">
+                <DialogHeader>
+                  <DialogTitle>Assign to Entire Office</DialogTitle>
+                  <DialogDescription>Assign training to all active staff members in the office.</DialogDescription>
+                </DialogHeader>
+                <Tabs value={assignEntireOfficeMode} onValueChange={(v) => setAssignEntireOfficeMode(v as "module" | "track")} className="w-full">
+                  <TabsList className="w-full">
+                    <TabsTrigger value="module" className="flex-1" data-testid="tab-entire-office-module">Single Module</TabsTrigger>
+                    <TabsTrigger value="track" className="flex-1" data-testid="tab-entire-office-track">Entire Track</TabsTrigger>
+                  </TabsList>
+                  <TabsContent value="module" className="space-y-4">
+                    <div className="space-y-2">
+                      <label className="text-sm font-medium">Training Module</label>
+                      <Select value={entireOfficeModuleId} onValueChange={setEntireOfficeModuleId}>
+                        <SelectTrigger data-testid="select-entire-office-module"><SelectValue placeholder="Select module" /></SelectTrigger>
+                        <SelectContent>
+                          {modules?.map((m) => (
+                            <SelectItem key={m.id} value={m.id}>{m.moduleTrack || m.track}: {m.title}</SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <div className="space-y-2">
+                      <label className="text-sm font-medium">Due Date (optional)</label>
+                      <Input type="date" value={entireOfficeDueDate} onChange={(e) => setEntireOfficeDueDate(e.target.value)} data-testid="input-entire-office-due-date" />
+                    </div>
+                    <Button
+                      className="w-full"
+                      disabled={!entireOfficeModuleId || assignEntireOfficeMutation.isPending}
+                      onClick={() => assignEntireOfficeMutation.mutate({ moduleTemplateId: entireOfficeModuleId, dueDate: entireOfficeDueDate || undefined })}
+                      data-testid="button-submit-entire-office"
+                    >
+                      {assignEntireOfficeMutation.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                      Assign to All Staff
+                    </Button>
+                  </TabsContent>
+                  <TabsContent value="track" className="space-y-4">
+                    <div className="space-y-2">
+                      <label className="text-sm font-medium">Training Track</label>
+                      <Select value={entireOfficeTrack} onValueChange={setEntireOfficeTrack}>
+                        <SelectTrigger data-testid="select-entire-office-track"><SelectValue placeholder="Select track" /></SelectTrigger>
+                        <SelectContent>
+                          {availableTracks.map((t) => (
+                            <SelectItem key={t} value={t}>{t} ({getModulesForTrack(modules, t).length} modules)</SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <div className="space-y-2">
+                      <label className="text-sm font-medium">Due Date (optional)</label>
+                      <Input type="date" value={entireOfficeDueDate} onChange={(e) => setEntireOfficeDueDate(e.target.value)} data-testid="input-entire-office-track-due-date" />
+                    </div>
+                    <Button
+                      className="w-full"
+                      disabled={!entireOfficeTrack || assignEntireOfficeByTrackMutation.isPending}
+                      onClick={() => assignEntireOfficeByTrackMutation.mutate({ track: entireOfficeTrack, dueDate: entireOfficeDueDate || undefined })}
+                      data-testid="button-submit-entire-office-track"
+                    >
+                      {assignEntireOfficeByTrackMutation.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                      Assign Track to All Staff
+                    </Button>
                   </TabsContent>
                 </Tabs>
               </DialogContent>

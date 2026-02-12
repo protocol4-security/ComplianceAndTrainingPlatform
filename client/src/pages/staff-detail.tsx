@@ -18,11 +18,11 @@ import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "
 import {
   ArrowLeft, Mail, Briefcase, CalendarDays, Award,
   BookOpen, CheckCircle, Clock, Pencil, KeyRound,
-  UserX, UserCheck, Loader2,
+  UserX, UserCheck, Loader2, X, AlertTriangle, Plus,
 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest } from "@/lib/queryClient";
-import type { User, Certificate } from "@shared/schema";
+import type { User, Certificate, ModuleTemplate } from "@shared/schema";
 
 interface JobFunctionItem {
   id: string;
@@ -35,9 +35,19 @@ interface EnrichedCertificate extends Certificate {
   moduleTrack: string;
 }
 
+interface StaffAssignment {
+  id: string;
+  moduleId: string;
+  moduleTitle: string;
+  moduleTrack: string;
+  status: string;
+  dueDate: string | null;
+}
+
 interface StaffDetailData {
   user: User;
   certificates: EnrichedCertificate[];
+  assignments: StaffAssignment[];
   assignmentCount: number;
   completedCount: number;
 }
@@ -62,6 +72,10 @@ export default function StaffDetailPage() {
 
   const [editOpen, setEditOpen] = useState(false);
   const [resetOpen, setResetOpen] = useState(false);
+  const [assignModuleOpen, setAssignModuleOpen] = useState(false);
+  const [selectedModuleId, setSelectedModuleId] = useState("");
+  const [assignDueDate, setAssignDueDate] = useState("");
+  const [deletingAssignmentId, setDeletingAssignmentId] = useState<string | null>(null);
 
   const { data, isLoading } = useQuery<StaffDetailData>({
     queryKey: ["/api/staff", staffId, "detail"],
@@ -73,6 +87,43 @@ export default function StaffDetailPage() {
   });
 
   const { data: jobFunctions } = useQuery<JobFunctionItem[]>({ queryKey: ["/api/job-functions"] });
+  const { data: allModules } = useQuery<ModuleTemplate[]>({ queryKey: ["/api/modules"] });
+
+  const assignModuleMutation = useMutation({
+    mutationFn: async (formData: { moduleTemplateId: string; dueDate?: string }) => {
+      await apiRequest("POST", "/api/assignments", {
+        userIds: [staffId],
+        moduleTemplateId: formData.moduleTemplateId,
+        dueDate: formData.dueDate || undefined,
+      });
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/staff", staffId, "detail"] });
+      setAssignModuleOpen(false);
+      setSelectedModuleId("");
+      setAssignDueDate("");
+      toast({ title: "Module assigned successfully" });
+    },
+    onError: (err: any) => {
+      toast({ variant: "destructive", title: "Failed to assign", description: err.message });
+    },
+  });
+
+  const unassignMutation = useMutation({
+    mutationFn: async (assignmentId: string) => {
+      setDeletingAssignmentId(assignmentId);
+      await apiRequest("DELETE", `/api/assignments/${assignmentId}`);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/staff", staffId, "detail"] });
+      toast({ title: "Training unassigned" });
+      setDeletingAssignmentId(null);
+    },
+    onError: (err: any) => {
+      toast({ variant: "destructive", title: "Failed to unassign", description: err.message });
+      setDeletingAssignmentId(null);
+    },
+  });
   const jobFnNames = jobFunctions?.map(j => j.name) || ["Dentist", "Hygienist", "Assistant", "Front Desk", "Office Manager"];
 
   const editForm = useForm<EditUserForm>({
@@ -320,6 +371,86 @@ export default function StaffDetailPage() {
       </div>
 
       <div className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <h2 className="text-lg font-semibold" data-testid="text-assignments-heading">Training Assignments</h2>
+          <Button variant="outline" onClick={() => { setSelectedModuleId(""); setAssignDueDate(""); setAssignModuleOpen(true); }} data-testid="button-assign-module">
+            <Plus className="mr-2 h-4 w-4" />
+            Assign Module
+          </Button>
+        </div>
+
+        {(!data.assignments || data.assignments.length === 0) ? (
+          <Card>
+            <CardContent className="flex flex-col items-center py-12 text-center">
+              <BookOpen className="mb-2 h-8 w-8 text-muted-foreground opacity-50" />
+              <p className="text-sm text-muted-foreground">No training assigned yet.</p>
+            </CardContent>
+          </Card>
+        ) : (
+          <div className="space-y-2">
+            {data.assignments.map((assignment) => {
+              const isOverdue = assignment.status !== "COMPLETED" && assignment.dueDate && new Date(assignment.dueDate) < new Date();
+              const displayStatus = isOverdue ? "OVERDUE" : assignment.status;
+              return (
+                <Card key={assignment.id} data-testid={`card-assignment-${assignment.id}`}>
+                  <CardContent className="flex items-center justify-between gap-2 p-4">
+                    <div className="min-w-0 flex-1">
+                      <p className="font-medium text-sm truncate" data-testid={`text-assignment-title-${assignment.id}`}>
+                        {assignment.moduleTitle}
+                      </p>
+                      <div className="mt-1 flex flex-wrap items-center gap-2">
+                        <Badge variant="outline" className="text-xs" data-testid={`badge-assignment-track-${assignment.id}`}>
+                          {assignment.moduleTrack}
+                        </Badge>
+                        {displayStatus === "COMPLETED" && (
+                          <Badge variant="default" className="text-xs" data-testid={`badge-assignment-status-${assignment.id}`}>
+                            <CheckCircle className="mr-1 h-3 w-3" />Completed
+                          </Badge>
+                        )}
+                        {displayStatus === "IN_PROGRESS" && (
+                          <Badge variant="secondary" className="text-xs" data-testid={`badge-assignment-status-${assignment.id}`}>
+                            <Clock className="mr-1 h-3 w-3" />In Progress
+                          </Badge>
+                        )}
+                        {displayStatus === "NOT_STARTED" && (
+                          <Badge variant="outline" className="text-xs" data-testid={`badge-assignment-status-${assignment.id}`}>
+                            Not Started
+                          </Badge>
+                        )}
+                        {displayStatus === "OVERDUE" && (
+                          <Badge variant="destructive" className="text-xs" data-testid={`badge-assignment-status-${assignment.id}`}>
+                            <AlertTriangle className="mr-1 h-3 w-3" />Overdue
+                          </Badge>
+                        )}
+                        {assignment.dueDate && assignment.status !== "COMPLETED" && (
+                          <span className="text-xs text-muted-foreground">
+                            Due {new Date(assignment.dueDate).toLocaleDateString()}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      onClick={() => unassignMutation.mutate(assignment.id)}
+                      disabled={unassignMutation.isPending && deletingAssignmentId === assignment.id}
+                      data-testid={`button-unassign-${assignment.id}`}
+                    >
+                      {unassignMutation.isPending && deletingAssignmentId === assignment.id ? (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      ) : (
+                        <X className="h-4 w-4" />
+                      )}
+                    </Button>
+                  </CardContent>
+                </Card>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      <div className="space-y-4">
         <h2 className="text-lg font-semibold" data-testid="text-certificates-heading">Certificates</h2>
 
         {sortedYears.length === 0 ? (
@@ -485,6 +616,43 @@ export default function StaffDetailPage() {
               </Button>
             </form>
           </Form>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={assignModuleOpen} onOpenChange={(open) => { setAssignModuleOpen(open); if (!open) { setSelectedModuleId(""); setAssignDueDate(""); } }}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Assign Training Module</DialogTitle>
+            <DialogDescription>Assign a training module to {user.name}.</DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4">
+            <div className="space-y-2">
+              <label className="text-sm font-medium">Training Module</label>
+              <Select value={selectedModuleId} onValueChange={setSelectedModuleId}>
+                <SelectTrigger data-testid="select-assign-staff-module"><SelectValue placeholder="Select a module" /></SelectTrigger>
+                <SelectContent>
+                  {allModules?.map((m) => (
+                    <SelectItem key={m.id} value={m.id} data-testid={`option-module-${m.id}`}>
+                      {m.moduleTrack || m.track}: {m.title}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-2">
+              <label className="text-sm font-medium">Due Date (optional)</label>
+              <Input type="date" value={assignDueDate} onChange={(e) => setAssignDueDate(e.target.value)} data-testid="input-assign-staff-due-date" />
+            </div>
+            <Button
+              className="w-full"
+              disabled={!selectedModuleId || assignModuleMutation.isPending}
+              onClick={() => assignModuleMutation.mutate({ moduleTemplateId: selectedModuleId, dueDate: assignDueDate || undefined })}
+              data-testid="button-submit-assign-module"
+            >
+              {assignModuleMutation.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              Assign Module
+            </Button>
+          </div>
         </DialogContent>
       </Dialog>
     </div>
