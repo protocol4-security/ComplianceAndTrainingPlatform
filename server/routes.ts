@@ -2549,6 +2549,15 @@ export async function registerRoutes(
       const templates = await storage.getAllComplianceTaskTemplates();
       const evidenceRecords = await storage.getEvidenceByOrg(orgId, dateFromParsed, dateToParsed);
 
+      const checklistItemMap = new Map<string, string>();
+      const evidenceTaskInstanceIds = [...new Set(evidenceRecords.map(e => e.taskInstanceId))];
+      for (const tiId of evidenceTaskInstanceIds) {
+        const items = await storage.getChecklistItemsByInstance(tiId);
+        for (const item of items) {
+          checklistItemMap.set(item.id, item.label);
+        }
+      }
+
       const exportsDir = path.join(process.cwd(), "exports");
       if (!fs.existsSync(exportsDir)) fs.mkdirSync(exportsDir, { recursive: true });
 
@@ -2646,20 +2655,54 @@ export async function registerRoutes(
         ].join("\n");
         archive.append(certsCsv, { name: "certificates.csv" });
 
-        const usedNames = new Set<string>();
+        const slugify = (text: string) => text.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
+        const stripLeadingVerbs = (text: string) => {
+          const verbs = ["upload", "create", "complete", "review", "prepare", "submit", "document", "assess", "conduct", "verify", "confirm", "update", "identify", "determine", "perform", "establish", "develop", "maintain", "ensure", "provide", "record", "generate", "download", "attach", "include", "list", "check"];
+          const lower = text.toLowerCase().trim();
+          for (const verb of verbs) {
+            if (lower.startsWith(verb + " ")) {
+              return text.trim().substring(verb.length + 1);
+            }
+            if (lower.startsWith(verb + "ed ")) {
+              return text.trim().substring(verb.length + 3);
+            }
+          }
+          return text.trim();
+        };
+
+        const taskInstanceMap = new Map<string, string>();
+        for (const ti of allTaskInstances) {
+          const tmpl = templates.find(t => t.id === ti.templateId);
+          taskInstanceMap.set(ti.id, tmpl?.title || "unknown_task");
+        }
+
+        const usedPaths = new Set<string>();
         for (const ev of evidenceRecords) {
           const evidencePath = path.join(uploadsDir, ev.filePath);
           if (fs.existsSync(evidencePath)) {
+            const taskTitle = taskInstanceMap.get(ev.taskInstanceId) || "unknown_task";
+            const taskSlug = slugify(taskTitle);
+
+            let itemSlug = "general";
+            if (ev.checklistItemId) {
+              const itemLabel = checklistItemMap.get(ev.checklistItemId);
+              if (itemLabel) {
+                itemSlug = slugify(stripLeadingVerbs(itemLabel)) || "general";
+              }
+            }
+
             let archiveName = ev.fileName;
-            if (usedNames.has(archiveName)) {
+            let fullPath = `evidence/${taskSlug}/${itemSlug}/${archiveName}`;
+            if (usedPaths.has(fullPath)) {
               const ext = archiveName.includes(".") ? archiveName.substring(archiveName.lastIndexOf(".")) : "";
               const base = archiveName.includes(".") ? archiveName.substring(0, archiveName.lastIndexOf(".")) : archiveName;
               let counter = 2;
-              while (usedNames.has(`${base}_${counter}${ext}`)) counter++;
+              while (usedPaths.has(`evidence/${taskSlug}/${itemSlug}/${base}_${counter}${ext}`)) counter++;
               archiveName = `${base}_${counter}${ext}`;
+              fullPath = `evidence/${taskSlug}/${itemSlug}/${archiveName}`;
             }
-            usedNames.add(archiveName);
-            archive.file(evidencePath, { name: `evidence/${archiveName}` });
+            usedPaths.add(fullPath);
+            archive.file(evidencePath, { name: fullPath });
           }
         }
 
