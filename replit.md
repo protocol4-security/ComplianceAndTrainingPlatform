@@ -17,6 +17,8 @@ The application is built as a multi-tenant SaaS web application with a clear sep
 
 **Authentication**: Session-based authentication is implemented with `bcrypt` for password hashing and secure cookies in production environments. The authentication flow incorporates email-based verification, password resets, two-factor authentication (via email OTP using Twilio Verify), and an invite system with various provisioning modes.
 
+**File Storage**: Evidence files (compliance task uploads) are stored in Replit Object Storage (GCS) for persistence across deployments. Files are uploaded via multer memory storage, then saved to GCS using the `@google-cloud/storage` client. Downloads stream from GCS through the server via `GET /api/evidence/:evidenceId/download`. Helper functions in `server/routes.ts` (`uploadToObjectStorage`, `downloadFromObjectStorage`, `deleteFromObjectStorage`, `existsInObjectStorage`) handle all GCS operations. The `PRIVATE_OBJECT_DIR` environment variable defines the storage path prefix.
+
 **Key Features & System Design**:
 - **Multi-tenancy**: Organizations are isolated, and data access is strictly controlled by `orgId`.
 - **Role-Based Access Control (RBAC)**: Defined roles (OWNER, OFFICE_ADMIN, COMPLIANCE_OFFICER, STAFF) govern user permissions across the application.
@@ -43,3 +45,4 @@ The application is built as a multi-tenant SaaS web application with a clear sep
 - **SendGrid**: Email service for sending application emails (notifications, verification, password resets).
 - **Twilio Verify**: Used for email-based One-Time Passcode (OTP) for two-factor authentication.
 - **archiver**: Node.js library for creating ZIP archives (used for audit pack exports).
+- **@google-cloud/storage**: GCS client for Replit Object Storage (persistent evidence file storage).
