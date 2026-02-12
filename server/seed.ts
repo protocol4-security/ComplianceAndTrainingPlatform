@@ -882,6 +882,7 @@ export async function seedDatabase() {
     console.log("Seed data already exists, skipping demo org...");
     await seedLibraryModules();
     await seedComplianceTaskTemplates(existing.orgId, existing.id);
+    await seedCompliantOrg();
     return;
   }
 
@@ -1065,6 +1066,8 @@ export async function seedDatabase() {
   await seedComplianceTaskTemplates(org.id, owner.id);
 
   console.log("Seed data created successfully!");
+
+  await seedCompliantOrg();
 }
 
 interface TaskTemplateSeed {
@@ -1248,4 +1251,154 @@ export async function ensureYearlyTaskInstances(orgId: string) {
       });
     }
   }
+}
+
+async function seedCompliantOrg() {
+  const compliantEmail = "compliant@protocol4.com";
+  const existing = await storage.getUserByEmail(compliantEmail);
+  if (existing) {
+    console.log("Compliant demo org already exists, skipping...");
+    return;
+  }
+
+  console.log("Seeding fully compliant demo org...");
+
+  const passwordHash = await bcrypt.hash("demo123", 10);
+  const completedDate = new Date();
+  completedDate.setDate(completedDate.getDate() - 14);
+  const dueDate = new Date();
+  dueDate.setDate(dueDate.getDate() - 30);
+
+  const org = await storage.createOrganization({
+    name: "Perfect Smile Dental",
+    address: "456 Oak Avenue, Suite 100, Dallas, TX 75201",
+    calendarYearStartMonth: 1,
+  });
+
+  const owner = await storage.createUser({
+    orgId: org.id,
+    email: compliantEmail,
+    name: "Dr. James Rivera",
+    role: "OWNER",
+    jobFunction: "Dentist",
+    hireDate: new Date("2019-01-10"),
+    isActive: true,
+    passwordHash,
+    emailVerified: true,
+  });
+
+  const admin = await storage.createUser({
+    orgId: org.id,
+    email: "compliant-admin@protocol4.com",
+    name: "Maria Santos",
+    role: "OFFICE_ADMIN",
+    jobFunction: "Office Manager",
+    hireDate: new Date("2019-06-01"),
+    isActive: true,
+    passwordHash,
+    emailVerified: true,
+  });
+
+  const hygienist = await storage.createUser({
+    orgId: org.id,
+    email: "compliant-hyg@protocol4.com",
+    name: "Rachel Kim",
+    role: "STAFF",
+    jobFunction: "Hygienist",
+    hireDate: new Date("2020-02-15"),
+    isActive: true,
+    passwordHash,
+    emailVerified: true,
+  });
+
+  const assistant = await storage.createUser({
+    orgId: org.id,
+    email: "compliant-asst@protocol4.com",
+    name: "David Thompson",
+    role: "STAFF",
+    jobFunction: "Assistant",
+    hireDate: new Date("2021-04-01"),
+    isActive: true,
+    passwordHash,
+    emailVerified: true,
+  });
+
+  const frontDesk = await storage.createUser({
+    orgId: org.id,
+    email: "compliant-fd@protocol4.com",
+    name: "Emily Carter",
+    role: "STAFF",
+    jobFunction: "Front Desk",
+    hireDate: new Date("2022-01-15"),
+    isActive: true,
+    passwordHash,
+    emailVerified: true,
+  });
+
+  const allStaff = [owner, admin, hygienist, assistant, frontDesk];
+
+  await storage.updateOrganization(org.id, { complianceOfficerUserId: admin.id } as any);
+
+  const allModules = await storage.getAllModules();
+  const publishedLibrary = allModules.filter(m => m.source === "LIBRARY" && m.status === "PUBLISHED");
+
+  const certNum = () => `P4-${Date.now()}-${Math.random().toString(36).substr(2, 6).toUpperCase()}`;
+
+  for (const member of allStaff) {
+    for (const mod of publishedLibrary) {
+      const assignment = await storage.createAssignment({
+        orgId: org.id,
+        userId: member.id,
+        moduleTemplateId: mod.id,
+        dueDate,
+        status: "COMPLETED",
+      });
+
+      await storage.createQuizAttempt({
+        assignmentId: assignment.id,
+        userId: member.id,
+        completedAt: completedDate,
+        score: 85 + Math.floor(Math.random() * 16),
+        passed: true,
+        answers: [],
+      });
+
+      await storage.createCertificate({
+        orgId: org.id,
+        userId: member.id,
+        moduleTemplateId: mod.id,
+        assignmentId: assignment.id,
+        certificateNumber: certNum(),
+      });
+    }
+  }
+
+  await ensureYearlyTaskInstances(org.id);
+
+  const currentYear = new Date().getFullYear();
+  const taskInstances = await storage.getComplianceTaskInstancesByOrg(org.id, currentYear);
+
+  for (const instance of taskInstances) {
+    await storage.updateComplianceTaskInstance(instance.id, {
+      status: "COMPLETED",
+      completedAt: completedDate,
+      completedByUserId: owner.id,
+      notes: "Completed and documented for annual review.",
+    } as any);
+
+    const checklistItems = await storage.getChecklistItemsByInstance(instance.id);
+    for (const item of checklistItems) {
+      await storage.updateChecklistItem(item.id, {
+        isCompleted: true,
+        completedAt: completedDate,
+        completedByUserId: owner.id,
+      } as any);
+    }
+  }
+
+  await storage.createAuditEvent({ orgId: org.id, actorUserId: owner.id, type: "USER_LOGIN", metadata: { email: owner.email } });
+  await storage.createAuditEvent({ orgId: org.id, actorUserId: owner.id, type: "CERTIFICATE_GENERATED", metadata: { module: "All training modules", user: "All staff" } });
+  await storage.createAuditEvent({ orgId: org.id, actorUserId: owner.id, type: "TASK_STATUS_CHANGED", metadata: { task: "All compliance tasks", status: "COMPLETED" } });
+
+  console.log("Compliant demo org seeded: compliant@protocol4.com / demo123 (Perfect Smile Dental)");
 }

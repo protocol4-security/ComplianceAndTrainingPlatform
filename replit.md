@@ -53,11 +53,6 @@ Protocol4 Compliance is a multi-tenant SaaS web app for dental offices providing
 - COMPLIANCE_OFFICER: Dashboards, training assignments, reports, exports
 - STAFF: Complete assigned training, take quizzes, view own certificates
 
-## Demo Account
-- Email: demo@protocol4.com
-- Password: demo123
-- Organization: Bright Smile Dental
-
 ## Running
 - `npm run dev` starts both frontend and backend
 - Database schema must be pushed via `npm run db:push` before first run
@@ -183,3 +178,15 @@ Protocol4 Compliance is a multi-tenant SaaS web app for dental offices providing
   - Verify-email endpoint checks org status (suspended/closed) matching login flow
   - All existing users marked as verified to prevent lockout
   - API: POST /api/auth/verify-email, POST /api/auth/resend-verification
+- Added Fully Compliant Demo Organization:
+  - "Perfect Smile Dental" org with 5 staff (owner, admin, hygienist, assistant, front desk)
+  - All 10 library modules assigned to all staff, all marked COMPLETED with quiz attempts and certificates
+  - All 8 compliance task instances completed with all checklist items checked
+  - Compliance officer designated
+  - Dashboard shows: 100% audit readiness, LOW exposure, "All Clear" card
+  - Login: compliant@protocol4.com / demo123
+
+## Demo Accounts
+- **Bright Smile Dental** (partial compliance): demo@protocol4.com / demo123
+- **Perfect Smile Dental** (fully compliant): compliant@protocol4.com / demo123
+- **Platform Admin**: platform@protocol4.com / platform123
