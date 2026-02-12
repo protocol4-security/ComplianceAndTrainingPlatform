@@ -2640,14 +2640,14 @@ export async function registerRoutes(
             }
           }
           let archiveName = ev.fileName;
-          let fullPath = `evidence/${taskSlug}/${itemSlug}/${archiveName}`;
+          let fullPath = `compliance_documents/${taskSlug}/${itemSlug}/${archiveName}`;
           if (usedPaths.has(fullPath)) {
             const ext = archiveName.includes(".") ? archiveName.substring(archiveName.lastIndexOf(".")) : "";
             const base = archiveName.includes(".") ? archiveName.substring(0, archiveName.lastIndexOf(".")) : archiveName;
             let counter = 2;
-            while (usedPaths.has(`evidence/${taskSlug}/${itemSlug}/${base}_${counter}${ext}`)) counter++;
+            while (usedPaths.has(`compliance_documents/${taskSlug}/${itemSlug}/${base}_${counter}${ext}`)) counter++;
             archiveName = `${base}_${counter}${ext}`;
-            fullPath = `evidence/${taskSlug}/${itemSlug}/${archiveName}`;
+            fullPath = `compliance_documents/${taskSlug}/${itemSlug}/${archiveName}`;
           }
           usedPaths.add(fullPath);
           const { buffer } = await downloadFromObjectStorage(ev.filePath);
