@@ -464,7 +464,7 @@ export default function TaskDetailPage() {
                             </Tooltip>
                             {!fileMissing && (
                               <a
-                                href={`/api/uploads/${ev.filePath}`}
+                                href={`/api/evidence/${ev.id}/download`}
                                 target="_blank"
                                 rel="noopener noreferrer"
                               >
@@ -542,7 +542,7 @@ export default function TaskDetailPage() {
                     </Tooltip>
                     {!fileMissing && (
                       <a
-                        href={`/api/uploads/${ev.filePath}`}
+                        href={`/api/evidence/${ev.id}/download`}
                         target="_blank"
                         rel="noopener noreferrer"
                       >

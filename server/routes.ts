@@ -7,6 +7,7 @@ import multer from "multer";
 import path from "path";
 import fs from "fs";
 import archiver from "archiver";
+import { objectStorageClient } from "./replit_integrations/object_storage";
 import { storage } from "./storage";
 import { seedDatabase, ensureYearlyTaskInstances } from "./seed";
 import { emailService } from "./services/email";
@@ -28,19 +29,64 @@ function verifyOtp(code: string, hashedCode: string): boolean {
   return crypto.timingSafeEqual(Buffer.from(inputHash), Buffer.from(hashedCode));
 }
 
-const uploadsDir = path.join(process.cwd(), "uploads");
-if (!fs.existsSync(uploadsDir)) fs.mkdirSync(uploadsDir, { recursive: true });
-
 const upload = multer({
-  storage: multer.diskStorage({
-    destination: (_req, _file, cb) => cb(null, uploadsDir),
-    filename: (_req, file, cb) => {
-      const uniqueSuffix = `${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
-      cb(null, `${uniqueSuffix}-${file.originalname.replace(/[^a-zA-Z0-9._-]/g, '_')}`);
-    },
-  }),
+  storage: multer.memoryStorage(),
   limits: { fileSize: 10 * 1024 * 1024 },
 });
+
+function getPrivateObjectDir(): string {
+  return process.env.PRIVATE_OBJECT_DIR || "";
+}
+
+function parseObjectPath(p: string): { bucketName: string; objectName: string } {
+  if (!p.startsWith("/")) p = `/${p}`;
+  const parts = p.split("/");
+  return { bucketName: parts[1], objectName: parts.slice(2).join("/") };
+}
+
+async function uploadToObjectStorage(buffer: Buffer, originalName: string, mimeType: string): Promise<string> {
+  const privateDir = getPrivateObjectDir();
+  const uniqueId = crypto.randomUUID();
+  const safeName = originalName.replace(/[^a-zA-Z0-9._-]/g, '_');
+  const objectPath = `${privateDir}/evidence/${uniqueId}-${safeName}`;
+  const { bucketName, objectName } = parseObjectPath(objectPath);
+  const bucket = objectStorageClient.bucket(bucketName);
+  const file = bucket.file(objectName);
+  await file.save(buffer, { contentType: mimeType });
+  return objectPath;
+}
+
+async function downloadFromObjectStorage(objectPath: string): Promise<{ buffer: Buffer; contentType: string }> {
+  const { bucketName, objectName } = parseObjectPath(objectPath);
+  const bucket = objectStorageClient.bucket(bucketName);
+  const file = bucket.file(objectName);
+  const [contents] = await file.download();
+  const [metadata] = await file.getMetadata();
+  return { buffer: contents, contentType: (metadata.contentType as string) || "application/octet-stream" };
+}
+
+async function deleteFromObjectStorage(objectPath: string): Promise<void> {
+  try {
+    const { bucketName, objectName } = parseObjectPath(objectPath);
+    const bucket = objectStorageClient.bucket(bucketName);
+    const file = bucket.file(objectName);
+    await file.delete();
+  } catch (err: any) {
+    if (err.code !== 404) throw err;
+  }
+}
+
+async function existsInObjectStorage(objectPath: string): Promise<boolean> {
+  try {
+    const { bucketName, objectName } = parseObjectPath(objectPath);
+    const bucket = objectStorageClient.bucket(bucketName);
+    const file = bucket.file(objectName);
+    const [exists] = await file.exists();
+    return exists;
+  } catch {
+    return false;
+  }
+}
 
 const PgSession = connectPgSimple(session);
 
@@ -2558,6 +2604,57 @@ export async function registerRoutes(
         }
       }
 
+      const slugify = (text: string) => text.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
+      const stripLeadingVerbs = (text: string) => {
+        const verbs = ["upload", "create", "complete", "review", "prepare", "submit", "document", "assess", "conduct", "verify", "confirm", "update", "identify", "determine", "perform", "establish", "develop", "maintain", "ensure", "provide", "record", "generate", "download", "attach", "include", "list", "check"];
+        const lower = text.toLowerCase().trim();
+        for (const verb of verbs) {
+          if (lower.startsWith(verb + " ")) {
+            return text.trim().substring(verb.length + 1);
+          }
+          if (lower.startsWith(verb + "ed ")) {
+            return text.trim().substring(verb.length + 3);
+          }
+        }
+        return text.trim();
+      };
+
+      const taskInstanceMap = new Map<string, string>();
+      for (const ti of allTaskInstances) {
+        const tmpl = templates.find(t => t.id === ti.templateId);
+        taskInstanceMap.set(ti.id, tmpl?.title || "unknown_task");
+      }
+
+      const evidenceFiles: Array<{ buffer: Buffer; archivePath: string }> = [];
+      const usedPaths = new Set<string>();
+      for (const ev of evidenceRecords) {
+        const fileExists = await existsInObjectStorage(ev.filePath);
+        if (fileExists) {
+          const taskTitle = taskInstanceMap.get(ev.taskInstanceId) || "unknown_task";
+          const taskSlug = slugify(taskTitle);
+          let itemSlug = "general";
+          if (ev.checklistItemId) {
+            const itemLabel = checklistItemMap.get(ev.checklistItemId);
+            if (itemLabel) {
+              itemSlug = slugify(stripLeadingVerbs(itemLabel)) || "general";
+            }
+          }
+          let archiveName = ev.fileName;
+          let fullPath = `evidence/${taskSlug}/${itemSlug}/${archiveName}`;
+          if (usedPaths.has(fullPath)) {
+            const ext = archiveName.includes(".") ? archiveName.substring(archiveName.lastIndexOf(".")) : "";
+            const base = archiveName.includes(".") ? archiveName.substring(0, archiveName.lastIndexOf(".")) : archiveName;
+            let counter = 2;
+            while (usedPaths.has(`evidence/${taskSlug}/${itemSlug}/${base}_${counter}${ext}`)) counter++;
+            archiveName = `${base}_${counter}${ext}`;
+            fullPath = `evidence/${taskSlug}/${itemSlug}/${archiveName}`;
+          }
+          usedPaths.add(fullPath);
+          const { buffer } = await downloadFromObjectStorage(ev.filePath);
+          evidenceFiles.push({ buffer, archivePath: fullPath });
+        }
+      }
+
       const exportsDir = path.join(process.cwd(), "exports");
       if (!fs.existsSync(exportsDir)) fs.mkdirSync(exportsDir, { recursive: true });
 
@@ -2655,55 +2752,8 @@ export async function registerRoutes(
         ].join("\n");
         archive.append(certsCsv, { name: "certificates.csv" });
 
-        const slugify = (text: string) => text.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
-        const stripLeadingVerbs = (text: string) => {
-          const verbs = ["upload", "create", "complete", "review", "prepare", "submit", "document", "assess", "conduct", "verify", "confirm", "update", "identify", "determine", "perform", "establish", "develop", "maintain", "ensure", "provide", "record", "generate", "download", "attach", "include", "list", "check"];
-          const lower = text.toLowerCase().trim();
-          for (const verb of verbs) {
-            if (lower.startsWith(verb + " ")) {
-              return text.trim().substring(verb.length + 1);
-            }
-            if (lower.startsWith(verb + "ed ")) {
-              return text.trim().substring(verb.length + 3);
-            }
-          }
-          return text.trim();
-        };
-
-        const taskInstanceMap = new Map<string, string>();
-        for (const ti of allTaskInstances) {
-          const tmpl = templates.find(t => t.id === ti.templateId);
-          taskInstanceMap.set(ti.id, tmpl?.title || "unknown_task");
-        }
-
-        const usedPaths = new Set<string>();
-        for (const ev of evidenceRecords) {
-          const evidencePath = path.join(uploadsDir, ev.filePath);
-          if (fs.existsSync(evidencePath)) {
-            const taskTitle = taskInstanceMap.get(ev.taskInstanceId) || "unknown_task";
-            const taskSlug = slugify(taskTitle);
-
-            let itemSlug = "general";
-            if (ev.checklistItemId) {
-              const itemLabel = checklistItemMap.get(ev.checklistItemId);
-              if (itemLabel) {
-                itemSlug = slugify(stripLeadingVerbs(itemLabel)) || "general";
-              }
-            }
-
-            let archiveName = ev.fileName;
-            let fullPath = `evidence/${taskSlug}/${itemSlug}/${archiveName}`;
-            if (usedPaths.has(fullPath)) {
-              const ext = archiveName.includes(".") ? archiveName.substring(archiveName.lastIndexOf(".")) : "";
-              const base = archiveName.includes(".") ? archiveName.substring(0, archiveName.lastIndexOf(".")) : archiveName;
-              let counter = 2;
-              while (usedPaths.has(`evidence/${taskSlug}/${itemSlug}/${base}_${counter}${ext}`)) counter++;
-              archiveName = `${base}_${counter}${ext}`;
-              fullPath = `evidence/${taskSlug}/${itemSlug}/${archiveName}`;
-            }
-            usedPaths.add(fullPath);
-            archive.file(evidencePath, { name: fullPath });
-          }
+        for (const ef of evidenceFiles) {
+          archive.append(ef.buffer, { name: ef.archivePath });
         }
 
         archive.finalize();
@@ -2961,12 +3011,14 @@ export async function registerRoutes(
         return res.status(400).json({ message: "No file uploaded" });
       }
 
+      const objectPath = await uploadToObjectStorage(req.file.buffer, req.file.originalname, req.file.mimetype);
+
       const evidence = await storage.createEvidence({
         taskInstanceId: instance.id,
         checklistItemId: req.body.checklistItemId || null,
         orgId: req.session.orgId!,
         fileName: req.file.originalname,
-        filePath: req.file.filename,
+        filePath: objectPath,
         fileSize: req.file.size,
         mimeType: req.file.mimetype,
         uploadedByUserId: req.session.userId!,
@@ -3002,14 +3054,13 @@ export async function registerRoutes(
         return res.status(400).json({ message: "No file uploaded" });
       }
 
-      const oldPath = path.join(uploadsDir, evidence.filePath);
-      if (fs.existsSync(oldPath)) {
-        fs.unlinkSync(oldPath);
-      }
+      await deleteFromObjectStorage(evidence.filePath);
+
+      const objectPath = await uploadToObjectStorage(req.file.buffer, req.file.originalname, req.file.mimetype);
 
       const updated = await storage.updateEvidence(evidence.id, {
         fileName: req.file.originalname,
-        filePath: req.file.filename,
+        filePath: objectPath,
         fileSize: req.file.size,
         mimeType: req.file.mimetype,
         uploadedByUserId: req.session.userId!,
@@ -3038,7 +3089,7 @@ export async function registerRoutes(
     const allEvidence = await storage.getEvidenceByInstance(instance.id);
     const statuses: Record<string, boolean> = {};
     for (const ev of allEvidence) {
-      statuses[ev.id] = fs.existsSync(path.join(uploadsDir, ev.filePath));
+      statuses[ev.id] = await existsInObjectStorage(ev.filePath);
     }
     res.json(statuses);
   });
@@ -3054,11 +3105,7 @@ export async function registerRoutes(
       return res.status(404).json({ message: "Evidence not found" });
     }
 
-    const filePath = path.join(uploadsDir, evidence.filePath);
-    if (fs.existsSync(filePath)) {
-      fs.unlinkSync(filePath);
-    }
-
+    await deleteFromObjectStorage(evidence.filePath);
     await storage.deleteEvidence(evidence.id);
 
     await storage.createAuditEvent({
@@ -3071,13 +3118,25 @@ export async function registerRoutes(
     res.json({ success: true });
   });
 
-  app.get("/api/uploads/:filename", requireAuth, async (req, res) => {
-    const filename = path.basename(req.params.filename);
-    const filePath = path.join(uploadsDir, filename);
-    if (!filePath.startsWith(uploadsDir) || !fs.existsSync(filePath)) {
-      return res.status(404).json({ message: "File not found" });
+  app.get("/api/evidence/:evidenceId/download", requireAuth, async (req, res) => {
+    try {
+      const evidence = await storage.getEvidence(req.params.evidenceId);
+      if (!evidence || evidence.orgId !== req.session.orgId!) {
+        return res.status(404).json({ message: "Evidence not found" });
+      }
+      const { buffer, contentType } = await downloadFromObjectStorage(evidence.filePath);
+      res.set({
+        "Content-Type": contentType,
+        "Content-Disposition": `attachment; filename="${encodeURIComponent(evidence.fileName)}"`,
+      });
+      res.send(buffer);
+    } catch (err) {
+      res.status(404).json({ message: "File not found" });
     }
-    res.sendFile(filePath);
+  });
+
+  app.get("/api/uploads/:filename", requireAuth, async (_req, res) => {
+    res.status(404).json({ message: "File not found. Evidence files have been migrated to cloud storage." });
   });
 
   // =============================================
