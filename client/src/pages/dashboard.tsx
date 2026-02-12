@@ -305,20 +305,20 @@ function AdminDashboardView({ data, userName }: { data: AdminDashboard; userName
             <FileWarning className="h-5 w-5 text-muted-foreground" />
             Fix First
           </h2>
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {data.topIssues.map((issue, i) => (
               <Card key={i} data-testid={`card-top-issue-${i}`}>
-                <CardContent className="p-4 space-y-3">
+                <CardContent className="p-5 space-y-4">
                   <div className="flex items-start justify-between gap-2 flex-wrap">
                     {severityBadge(issue.severity)}
                     <span className="text-xs text-muted-foreground">{issue.count} item{issue.count > 1 ? "s" : ""}</span>
                   </div>
                   <div>
-                    <p className="font-medium text-sm">{issue.title}</p>
-                    <p className="text-xs text-muted-foreground mt-1">{issue.description}</p>
+                    <p className="font-medium text-sm leading-snug">{issue.title}</p>
+                    <p className="text-xs text-muted-foreground mt-1.5 leading-relaxed">{issue.description}</p>
                   </div>
                   <Link href={issue.href}>
-                    <Button size="sm" className="w-full" data-testid={`button-resolve-${i}`}>
+                    <Button size="sm" className="w-full mt-1" data-testid={`button-resolve-${i}`}>
                       {issue.ctaLabel}
                       <ArrowRight className="ml-1 h-3 w-3" />
                     </Button>
