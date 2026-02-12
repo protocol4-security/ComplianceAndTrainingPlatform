@@ -23,6 +23,7 @@ import {
 import ReactMarkdown from "react-markdown";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest } from "@/lib/queryClient";
+import { useAuth } from "@/lib/auth";
 import type { ModuleTemplate, QuizQuestion } from "@shared/schema";
 
 type QuestionForm = z.infer<typeof createQuizQuestionSchema>;
@@ -43,6 +44,7 @@ export default function BuilderEditPage() {
   const { moduleId } = useParams<{ moduleId: string }>();
   const [, navigate] = useLocation();
   const { toast } = useToast();
+  const { user } = useAuth();
   const queryClient = useQueryClient();
 
   const [addQuestionOpen, setAddQuestionOpen] = useState(false);
@@ -175,6 +177,9 @@ export default function BuilderEditPage() {
   const isPublished = mod.status === "PUBLISHED";
   const isArchived = mod.status === "ARCHIVED";
   const canPublish = isDraft && questions.length >= 5 && mod.contentMarkdown.trim().length >= 10;
+  const isLibrary = mod.source === "LIBRARY";
+  const isPlatformAdmin = user?.platformRole === "PLATFORM_ADMIN";
+  const isReadOnly = isLibrary && !isPlatformAdmin;
 
   const trackLabel = (t: string) => {
     if (t === "HIPAA") return "HIPAA";
@@ -203,35 +208,37 @@ export default function BuilderEditPage() {
             <h1 className="text-2xl font-bold" data-testid="text-builder-module-title">{mod.title}</h1>
           </div>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          {isDraft && (
-            <Button onClick={() => publishMutation.mutate()} disabled={!canPublish || publishMutation.isPending} data-testid="button-publish">
-              {publishMutation.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Send className="mr-2 h-4 w-4" />}
-              Publish
-            </Button>
-          )}
-          {isPublished && (
-            <>
-              <Button variant="outline" onClick={() => newVersionMutation.mutate()} disabled={newVersionMutation.isPending} data-testid="button-new-version">
+        {!isReadOnly && (
+          <div className="flex flex-wrap items-center gap-2">
+            {isDraft && (
+              <Button onClick={() => publishMutation.mutate()} disabled={!canPublish || publishMutation.isPending} data-testid="button-publish">
+                {publishMutation.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Send className="mr-2 h-4 w-4" />}
+                Publish
+              </Button>
+            )}
+            {isPublished && (
+              <>
+                <Button variant="outline" onClick={() => newVersionMutation.mutate()} disabled={newVersionMutation.isPending} data-testid="button-new-version">
+                  {newVersionMutation.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Copy className="mr-2 h-4 w-4" />}
+                  New Version
+                </Button>
+                <Button variant="outline" onClick={() => unpublishMutation.mutate()} disabled={unpublishMutation.isPending} data-testid="button-archive">
+                  <Archive className="mr-2 h-4 w-4" />
+                  Archive
+                </Button>
+              </>
+            )}
+            {isArchived && (
+              <Button variant="outline" onClick={() => newVersionMutation.mutate()} disabled={newVersionMutation.isPending} data-testid="button-new-version-archived">
                 {newVersionMutation.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Copy className="mr-2 h-4 w-4" />}
                 New Version
               </Button>
-              <Button variant="outline" onClick={() => unpublishMutation.mutate()} disabled={unpublishMutation.isPending} data-testid="button-archive">
-                <Archive className="mr-2 h-4 w-4" />
-                Archive
-              </Button>
-            </>
-          )}
-          {isArchived && (
-            <Button variant="outline" onClick={() => newVersionMutation.mutate()} disabled={newVersionMutation.isPending} data-testid="button-new-version-archived">
-              {newVersionMutation.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Copy className="mr-2 h-4 w-4" />}
-              New Version
-            </Button>
-          )}
-        </div>
+            )}
+          </div>
+        )}
       </div>
 
-      {isDraft && !canPublish && (
+      {isDraft && !canPublish && !isReadOnly && (
         <Card className="border-amber-200 dark:border-amber-800">
           <CardContent className="flex items-start gap-3 p-4">
             <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-500" />
@@ -259,7 +266,7 @@ export default function BuilderEditPage() {
         </TabsList>
 
         <TabsContent value="content" className="mt-4 space-y-4">
-          {isDraft && !editingMeta && (
+          {isDraft && !editingMeta && !isReadOnly && (
             <Card>
               <CardContent className="flex flex-wrap items-center justify-between gap-4 p-4">
                 <div className="space-y-1">
@@ -319,7 +326,7 @@ export default function BuilderEditPage() {
               <CardHeader className="flex flex-row items-center justify-between gap-2 pb-2">
                 <h3 className="font-semibold">Module Content</h3>
                 <div className="flex gap-2">
-                  {isDraft && (
+                  {isDraft && !isReadOnly && (
                     <Button variant="outline" size="sm" onClick={() => { setEditingContent(true); setContentDraft(mod.contentMarkdown); }} data-testid="button-edit-content">
                       <Pencil className="mr-2 h-3 w-3" />
                       Edit
@@ -388,7 +395,7 @@ export default function BuilderEditPage() {
         <TabsContent value="quiz" className="mt-4 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="text-sm text-muted-foreground">{questions.length} question(s) {questions.length < 5 && `(need at least 5 to publish)`}</p>
-            {isDraft && (
+            {isDraft && !isReadOnly && (
               <Dialog open={addQuestionOpen} onOpenChange={setAddQuestionOpen}>
                 <DialogTrigger asChild>
                   <Button size="sm" data-testid="button-add-question">
@@ -482,7 +489,7 @@ export default function BuilderEditPage() {
                           <p className="mt-2 text-xs text-muted-foreground">{q.explanation}</p>
                         )}
                       </div>
-                      {isDraft && (
+                      {isDraft && !isReadOnly && (
                         <Button
                           variant="ghost"
                           size="icon"

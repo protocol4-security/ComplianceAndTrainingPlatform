@@ -1232,14 +1232,54 @@ export async function registerRoutes(
       if (!track) {
         return res.status(404).json({ message: "Track not found" });
       }
+      const deletedModuleCount = await storage.deleteModulesByTrack(req.session.orgId!, track.name);
       await storage.deleteTrackLabel(req.params.id);
       await storage.createAuditEvent({
         orgId: req.session.orgId!,
         actorUserId: req.session.userId!,
         type: "TRACK_DELETED",
-        metadata: { trackName: track.name, trackId: track.id },
+        metadata: { trackName: track.name, trackId: track.id, deletedModuleCount },
       });
-      res.json({ ok: true });
+      res.json({ ok: true, deletedModuleCount });
+    } catch (err: any) {
+      res.status(400).json({ message: err.message });
+    }
+  });
+
+  app.patch("/api/builder/tracks/:id", requireRole("OWNER", "OFFICE_ADMIN", "COMPLIANCE_OFFICER"), async (req, res) => {
+    try {
+      const tracks = await storage.getTrackLabelsByOrg(req.session.orgId!);
+      const track = tracks.find(t => t.id === req.params.id);
+      if (!track) {
+        return res.status(404).json({ message: "Track not found" });
+      }
+      const { name } = req.body;
+      if (!name || typeof name !== "string" || !name.trim()) {
+        return res.status(400).json({ message: "Track name is required" });
+      }
+      const trimmedName = name.trim();
+      const reservedNames = ["HIPAA", "OSHA", "CUSTOM"];
+      if (reservedNames.includes(trimmedName.toUpperCase())) {
+        return res.status(400).json({ message: "Cannot use reserved track names" });
+      }
+      const duplicate = tracks.find(t => t.id !== req.params.id && t.name.toLowerCase() === trimmedName.toLowerCase());
+      if (duplicate) {
+        return res.status(400).json({ message: "A track with this name already exists" });
+      }
+      const oldName = track.name;
+      const updated = await storage.updateTrackLabel(req.params.id, trimmedName);
+      const orgModules = await storage.getModulesByOrg(req.session.orgId!);
+      const modulesInTrack = orgModules.filter(m => m.moduleTrack === oldName && m.source === "CUSTOM");
+      for (const mod of modulesInTrack) {
+        await storage.updateModule(mod.id, { moduleTrack: trimmedName });
+      }
+      await storage.createAuditEvent({
+        orgId: req.session.orgId!,
+        actorUserId: req.session.userId!,
+        type: "TRACK_RENAMED",
+        metadata: { oldName, newName: trimmedName, trackId: track.id },
+      });
+      res.json(updated);
     } catch (err: any) {
       res.status(400).json({ message: err.message });
     }
@@ -1250,6 +1290,9 @@ export async function registerRoutes(
       const mod = await storage.getModule(req.params.id);
       if (!mod || mod.orgId !== req.session.orgId) {
         return res.status(404).json({ message: "Module not found" });
+      }
+      if (mod.source === "LIBRARY" && !req.session.platformRole) {
+        return res.status(403).json({ message: "Library modules cannot be edited" });
       }
       if (mod.status === "PUBLISHED") {
         return res.status(400).json({ message: "Cannot edit a published module. Create a new version first." });
@@ -1298,6 +1341,9 @@ export async function registerRoutes(
       const mod = await storage.getModule(req.params.id);
       if (!mod || mod.orgId !== req.session.orgId) {
         return res.status(404).json({ message: "Module not found" });
+      }
+      if (mod.source === "LIBRARY" && !req.session.platformRole) {
+        return res.status(403).json({ message: "Library modules cannot be modified" });
       }
       if (mod.status === "PUBLISHED") {
         return res.status(400).json({ message: "Module is already published" });
@@ -1364,6 +1410,9 @@ export async function registerRoutes(
       if (!mod || mod.orgId !== req.session.orgId) {
         return res.status(404).json({ message: "Module not found" });
       }
+      if (mod.source === "LIBRARY" && !req.session.platformRole) {
+        return res.status(403).json({ message: "Library modules cannot be modified" });
+      }
       if (mod.status !== "PUBLISHED") {
         return res.status(400).json({ message: "Module is not published" });
       }
@@ -1388,6 +1437,9 @@ export async function registerRoutes(
       const mod = await storage.getModule(req.params.id);
       if (!mod || mod.orgId !== req.session.orgId) {
         return res.status(404).json({ message: "Module not found" });
+      }
+      if (mod.source === "LIBRARY" && !req.session.platformRole) {
+        return res.status(403).json({ message: "Library modules cannot be modified" });
       }
       if (mod.status !== "PUBLISHED" && mod.status !== "ARCHIVED") {
         return res.status(400).json({ message: "Can only create new version from published or archived modules" });
@@ -1441,6 +1493,9 @@ export async function registerRoutes(
       if (!mod || mod.orgId !== req.session.orgId) {
         return res.status(404).json({ message: "Module not found" });
       }
+      if (mod.source === "LIBRARY" && !req.session.platformRole) {
+        return res.status(403).json({ message: "Library modules cannot be modified" });
+      }
       if (mod.status === "PUBLISHED") {
         return res.status(400).json({ message: "Cannot add questions to a published module" });
       }
@@ -1492,6 +1547,9 @@ export async function registerRoutes(
       const mod = await storage.getModule(moduleId);
       if (!mod || mod.orgId !== req.session.orgId) {
         return res.status(403).json({ message: "Access denied" });
+      }
+      if (mod.source === "LIBRARY" && !req.session.platformRole) {
+        return res.status(403).json({ message: "Library modules cannot be modified" });
       }
       if (mod.status === "PUBLISHED") {
         return res.status(400).json({ message: "Cannot delete questions from a published module" });

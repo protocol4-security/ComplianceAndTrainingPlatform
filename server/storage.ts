@@ -85,6 +85,8 @@ export interface IStorage {
   getTrackLabelsByOrg(orgId: string): Promise<TrackLabel[]>;
   createTrackLabel(t: InsertTrackLabel): Promise<TrackLabel>;
   deleteTrackLabel(id: string): Promise<void>;
+  updateTrackLabel(id: string, name: string): Promise<TrackLabel>;
+  deleteModulesByTrack(orgId: string, trackName: string): Promise<number>;
 
   getAllComplianceTaskTemplates(): Promise<ComplianceTaskTemplate[]>;
   getComplianceTaskTemplate(id: string): Promise<ComplianceTaskTemplate | undefined>;
@@ -377,6 +379,21 @@ export class DatabaseStorage implements IStorage {
 
   async deleteTrackLabel(id: string): Promise<void> {
     await db.delete(trackLabels).where(eq(trackLabels.id, id));
+  }
+
+  async updateTrackLabel(id: string, name: string): Promise<TrackLabel> {
+    const [result] = await db.update(trackLabels).set({ name }).where(eq(trackLabels.id, id)).returning();
+    return result;
+  }
+
+  async deleteModulesByTrack(orgId: string, trackName: string): Promise<number> {
+    const mods = await db.select({ id: moduleTemplates.id }).from(moduleTemplates)
+      .where(and(eq(moduleTemplates.orgId, orgId), eq(moduleTemplates.moduleTrack, trackName), eq(moduleTemplates.source, "CUSTOM")));
+    for (const mod of mods) {
+      await db.delete(quizQuestions).where(eq(quizQuestions.moduleTemplateId, mod.id));
+      await db.delete(moduleTemplates).where(eq(moduleTemplates.id, mod.id));
+    }
+    return mods.length;
   }
 
   async getAllComplianceTaskTemplates(): Promise<ComplianceTaskTemplate[]> {
