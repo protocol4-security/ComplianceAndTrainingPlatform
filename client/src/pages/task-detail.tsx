@@ -27,6 +27,16 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { useState, useRef } from "react";
 
 interface EvidenceItem {
@@ -117,6 +127,7 @@ export default function TaskDetailPage() {
   const [reuploadingEvidenceId, setReuploadingEvidenceId] = useState<string | null>(null);
   const [notes, setNotes] = useState<string>("");
   const [notesInitialized, setNotesInitialized] = useState(false);
+  const [deletingEvidence, setDeletingEvidence] = useState<{ id: string; fileName: string } | null>(null);
 
   const { data, isLoading } = useQuery<TaskDetail>({
     queryKey: ["/api/tasks", id],
@@ -465,7 +476,7 @@ export default function TaskDetailPage() {
                             <Button
                               size="icon"
                               variant="ghost"
-                              onClick={() => deleteEvidenceMutation.mutate(ev.id)}
+                              onClick={() => setDeletingEvidence({ id: ev.id, fileName: ev.fileName })}
                               disabled={deleteEvidenceMutation.isPending}
                               data-testid={`button-delete-evidence-${ev.id}`}
                             >
@@ -543,7 +554,7 @@ export default function TaskDetailPage() {
                     <Button
                       size="icon"
                       variant="ghost"
-                      onClick={() => deleteEvidenceMutation.mutate(ev.id)}
+                      onClick={() => setDeletingEvidence({ id: ev.id, fileName: ev.fileName })}
                       data-testid={`button-delete-general-${ev.id}`}
                     >
                       <Trash2 className="h-3 w-3" />
@@ -621,6 +632,32 @@ export default function TaskDetailPage() {
         onChange={handleReuploadSelect}
         data-testid="input-file-reupload"
       />
+
+      <AlertDialog open={!!deletingEvidence} onOpenChange={(open) => { if (!open) setDeletingEvidence(null); }}>
+        <AlertDialogContent data-testid="dialog-delete-evidence">
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete Evidence</AlertDialogTitle>
+            <AlertDialogDescription>
+              Are you sure you want to delete <span className="font-medium">{deletingEvidence?.fileName}</span>? This action cannot be undone.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel data-testid="button-cancel-delete">Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                if (deletingEvidence) {
+                  deleteEvidenceMutation.mutate(deletingEvidence.id);
+                  setDeletingEvidence(null);
+                }
+              }}
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              data-testid="button-confirm-delete"
+            >
+              Delete
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }
