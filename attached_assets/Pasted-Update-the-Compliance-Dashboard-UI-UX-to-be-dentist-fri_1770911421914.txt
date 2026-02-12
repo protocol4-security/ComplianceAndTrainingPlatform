@@ -1,0 +1,74 @@
+Update the Compliance Dashboard UI/UX to be dentist-friendly and immediately understandable. The current dashboard feels like a generic SaaS analytics page. Redesign it to feel like an “Audit Readiness / Exposure” dashboard with clear language, prioritized actions, and less ambiguous metrics.
+
+GOALS (must implement)
+1) Replace confusing metrics with clarity:
+   - Remove/replace “Audit Risk Score 94” (high numbers feel positive).
+   - Introduce “Audit Readiness %” (0–100 where higher is better) AND a simple “Audit Exposure” label (LOW / MODERATE / HIGH / CRITICAL).
+   - If you keep a numeric risk score, invert it or rename it so that higher = better readiness (e.g., Readiness Score).
+
+2) Replace “NON COMPLIANT” binary badge with contextual status:
+   - Show “Audit Exposure: HIGH” and a plain-English subtitle such as:
+     “If audited today, documentation gaps would likely be cited.”
+   - Keep color coding but avoid only “pass/fail.”
+
+3) Make the dashboard action-first:
+   - Add a top section called “Fix First (Top 3)” showing the 3 highest-impact issues with:
+     - severity badge (CRITICAL/HIGH/MEDIUM)
+     - short explanation
+     - a primary CTA button: “Resolve” which deep-links to the relevant page (staff assignments, training catalog, compliance tasks, etc.)
+   - Issues should be ranked by severity + count of impacted staff.
+
+4) Reframe “Training Progress” into compliance language:
+   - Rename the section to “Compliance Coverage.”
+   - Replace generic LMS stats with:
+     - “Staff Fully Compliant: X of Y”
+     - “HIPAA Annual Training Coverage: X%”
+     - “OSHA Annual Training Coverage: X%”
+     - “Overdue Items: N” (include assignments + compliance tasks)
+   - Keep a simple progress indicator for coverage.
+
+5) Improve Risk Factors panel:
+   - Group risk factors by severity into 3 groups: CRITICAL, HIGH, MEDIUM.
+   - Each item should include counts and a deep-link CTA (e.g., “Assign Training” / “Review Staff” / “Complete Tasks”).
+
+6) Demote “Recent Activity” to the bottom:
+   - Keep it, but it should be the least prominent section.
+   - Limit to 5 most recent events and add “View all” link to the audit log.
+
+DATA + LOGIC (must implement)
+- Create a small dashboard computation layer (server-side or helper functions) that calculates:
+  - totalStaff
+  - staffFullyCompliantCount
+  - hipaaCoveragePercent
+  - oshaCoveragePercent
+  - overdueAssignmentsCount
+  - incompleteComplianceTasksCount
+  - auditReadinessPercent (higher = better)
+  - auditExposureLevel (LOW/MODERATE/HIGH/CRITICAL) derived from readiness percent thresholds
+  - topIssues[] array with {severity, title, description, count, ctaLabel, href}
+- The dashboard must render even with empty data (good empty states and guidance).
+
+UI REQUIREMENTS
+- Use shadcn/ui components.
+- Layout should be clean and modern with clear hierarchy:
+  - Top: Audit Readiness + Exposure
+  - Middle: Fix First (Top 3) + Compliance Coverage
+  - Bottom: Grouped Risk Factors + Recent Activity
+- Copy should be compliance-forward (audit readiness, documentation gaps, exposure), not LMS-forward.
+
+ROUTING
+- “Resolve” CTAs should link to existing pages:
+  - /app/staff
+  - /app/training
+  - /app/records
+  - /app/reminders
+  - /app/exports
+  - /app/audit-log
+
+DELIVERABLE
+- Update the dashboard page/component(s) to match the above.
+- Add or modify helper functions and types.
+- Ensure the dashboard is immediately understandable in <5 seconds with no explanation.
+
+BONUS (if possible)
+- Add a “Demo Data Mode” toggle for internal/demo accounts that populates realistic issues to make the dashboard look alive during Loom demos.
