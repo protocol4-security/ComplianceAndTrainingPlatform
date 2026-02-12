@@ -252,6 +252,7 @@ export const pendingLogins = pgTable("pending_logins", {
   userId: varchar("user_id").notNull().references(() => users.id),
   attempts: integer("attempts").notNull().default(0),
   otpSendCount: integer("otp_send_count").notNull().default(1),
+  otpCode: varchar("otp_code", { length: 64 }),
   expiresAt: timestamp("expires_at").notNull(),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });

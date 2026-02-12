@@ -199,6 +199,10 @@ export const emailService = {
     userName: string,
     code: string
   ): Promise<void> {
+    if (!process.env.SENDGRID_API_KEY) {
+      console.error("SENDGRID_API_KEY not configured — cannot send OTP email to", toEmail);
+      throw new Error("Email service not configured. Please contact your administrator.");
+    }
     try {
       await sgMail.send({
         to: toEmail,
@@ -217,6 +221,7 @@ export const emailService = {
       });
     } catch (err) {
       logSendGridError("Failed to send OTP email", err);
+      throw new Error("Failed to send verification code. Please try again.");
     }
   },
 
@@ -226,7 +231,12 @@ export const emailService = {
     moduleName: string,
     dueDate: Date
   ): Promise<void> {
+    if (!process.env.SENDGRID_API_KEY) {
+      console.error("SENDGRID_API_KEY not configured — cannot send training assignment email to", toEmail);
+      return;
+    }
     try {
+      console.log(`Sending training assignment email to ${toEmail} for module "${moduleName}"`);
       const dueDateFormatted = dueDate.toLocaleDateString("en-US", {
         month: "long",
         day: "numeric",

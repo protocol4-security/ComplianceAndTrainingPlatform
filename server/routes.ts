@@ -10,11 +10,23 @@ import archiver from "archiver";
 import { storage } from "./storage";
 import { seedDatabase, ensureYearlyTaskInstances } from "./seed";
 import { emailService } from "./services/email";
-import { twilioService } from "./services/twilio";
 import { loginSchema, signupSchema, inviteStaffSchema, assignTrainingSchema, assignTrackSchema, assignByRoleSchema, assignTrackByRoleSchema, changePasswordSchema, resetPasswordSchema, forgotPasswordSchema, resetPasswordWithTokenSchema, acceptInviteSchema, verifyOtpSchema, forceChangePasswordSchema, createCustomModuleSchema, updateCustomModuleSchema, createQuizQuestionSchema, updateQuizQuestionSchema, createTrackLabelSchema, createJobFunctionSchema, bulkUploadStaffSchema, closeOrgSchema, suspendTenantSchema, deletionRequestSchema, BUILT_IN_JOB_FUNCTIONS } from "@shared/schema";
 import { z } from "zod";
 import connectPgSimple from "connect-pg-simple";
 import { pool } from "./db";
+
+function generateOtpCode(): string {
+  return crypto.randomInt(100000, 999999).toString();
+}
+
+function hashOtp(code: string): string {
+  return crypto.createHash("sha256").update(code).digest("hex");
+}
+
+function verifyOtp(code: string, hashedCode: string): boolean {
+  const inputHash = hashOtp(code);
+  return crypto.timingSafeEqual(Buffer.from(inputHash), Buffer.from(hashedCode));
+}
 
 const uploadsDir = path.join(process.cwd(), "uploads");
 if (!fs.existsSync(uploadsDir)) fs.mkdirSync(uploadsDir, { recursive: true });
@@ -176,14 +188,16 @@ export async function registerRoutes(
 
       if (user.twoFactorEnabled || (org && org.require2FA)) {
         const expiresAt = new Date(Date.now() + 10 * 60 * 1000);
+        const otpCode = generateOtpCode();
         const pendingLogin = await storage.createPendingLogin({
           orgId: user.orgId,
           userId: user.id,
           expiresAt,
           attempts: 0,
           otpSendCount: 1,
+          otpCode: hashOtp(otpCode),
         });
-        await twilioService.sendEmailOTP(user.email);
+        await emailService.sendOtpEmail(user.email, user.name, otpCode);
         return res.json({ requires2FA: true, pendingLoginId: pendingLogin.id });
       }
 
@@ -274,8 +288,7 @@ export async function registerRoutes(
       const user = await storage.getUser(pendingLogin.userId);
       if (!user) return res.status(400).json({ message: "User not found" });
 
-      const result = await twilioService.verifyEmailOTP(user.email, code);
-      if (!result.valid) {
+      if (!pendingLogin.otpCode || !verifyOtp(code, pendingLogin.otpCode)) {
         return res.status(400).json({ message: "Invalid code" });
       }
 
@@ -318,12 +331,13 @@ export async function registerRoutes(
         return res.status(400).json({ message: "Maximum resend attempts reached." });
       }
 
-      await storage.updatePendingLogin(pendingLoginId, { otpSendCount: pendingLogin.otpSendCount + 1 });
-
       const user = await storage.getUser(pendingLogin.userId);
       if (!user) return res.status(400).json({ message: "User not found" });
 
-      await twilioService.sendEmailOTP(user.email);
+      const otpCode = generateOtpCode();
+      await storage.updatePendingLogin(pendingLoginId, { otpSendCount: pendingLogin.otpSendCount + 1, otpCode: hashOtp(otpCode), attempts: 0 });
+
+      await emailService.sendOtpEmail(user.email, user.name, otpCode);
       res.json({ ok: true });
     } catch (err: any) {
       res.status(400).json({ message: err.message || "Invalid request" });
