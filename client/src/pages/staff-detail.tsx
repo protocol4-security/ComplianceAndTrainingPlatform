@@ -18,7 +18,7 @@ import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "
 import {
   ArrowLeft, Mail, Briefcase, CalendarDays, Award,
   BookOpen, CheckCircle, Clock, Pencil, KeyRound,
-  UserX, UserCheck, Loader2, X, AlertTriangle, Plus,
+  UserX, UserCheck, Loader2, AlertTriangle, Plus,
 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest } from "@/lib/queryClient";
@@ -76,6 +76,7 @@ export default function StaffDetailPage() {
   const [selectedModuleId, setSelectedModuleId] = useState("");
   const [assignDueDate, setAssignDueDate] = useState("");
   const [deletingAssignmentId, setDeletingAssignmentId] = useState<string | null>(null);
+  const [confirmUnassign, setConfirmUnassign] = useState<{ assignmentId: string; moduleTitle: string } | null>(null);
 
   const { data, isLoading } = useQuery<StaffDetailData>({
     queryKey: ["/api/staff", staffId, "detail"],
@@ -118,10 +119,12 @@ export default function StaffDetailPage() {
       queryClient.invalidateQueries({ queryKey: ["/api/staff", staffId, "detail"] });
       toast({ title: "Training unassigned" });
       setDeletingAssignmentId(null);
+      setConfirmUnassign(null);
     },
     onError: (err: any) => {
       toast({ variant: "destructive", title: "Failed to unassign", description: err.message });
       setDeletingAssignmentId(null);
+      setConfirmUnassign(null);
     },
   });
   const jobFnNames = jobFunctions?.map(j => j.name) || ["Dentist", "Hygienist", "Assistant", "Front Desk", "Office Manager"];
@@ -430,17 +433,16 @@ export default function StaffDetailPage() {
                       </div>
                     </div>
                     <Button
-                      variant="ghost"
-                      size="icon"
-                      onClick={() => unassignMutation.mutate(assignment.id)}
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setConfirmUnassign({ assignmentId: assignment.id, moduleTitle: assignment.moduleTitle })}
                       disabled={unassignMutation.isPending && deletingAssignmentId === assignment.id}
                       data-testid={`button-unassign-${assignment.id}`}
                     >
                       {unassignMutation.isPending && deletingAssignmentId === assignment.id ? (
-                        <Loader2 className="h-4 w-4 animate-spin" />
-                      ) : (
-                        <X className="h-4 w-4" />
-                      )}
+                        <Loader2 className="mr-1 h-3 w-3 animate-spin" />
+                      ) : null}
+                      Unassign
                     </Button>
                   </CardContent>
                 </Card>
@@ -449,6 +451,37 @@ export default function StaffDetailPage() {
           </div>
         )}
       </div>
+
+      <Dialog open={!!confirmUnassign} onOpenChange={(open) => { if (!open) setConfirmUnassign(null); }}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Unassign Training</DialogTitle>
+            <DialogDescription>This action cannot be undone.</DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4">
+            <div className="flex items-start gap-3 rounded-md border border-destructive/30 bg-destructive/5 p-3">
+              <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-destructive" />
+              <p className="text-sm">
+                Are you sure you want to unassign <span className="font-semibold">{confirmUnassign?.moduleTitle}</span> from <span className="font-semibold">{data?.user?.name}</span>? Any progress on this training will be lost.
+              </p>
+            </div>
+            <div className="flex justify-end gap-2">
+              <Button variant="outline" onClick={() => setConfirmUnassign(null)} data-testid="button-cancel-unassign">
+                Cancel
+              </Button>
+              <Button
+                variant="destructive"
+                onClick={() => { if (confirmUnassign) unassignMutation.mutate(confirmUnassign.assignmentId); }}
+                disabled={unassignMutation.isPending}
+                data-testid="button-confirm-unassign"
+              >
+                {unassignMutation.isPending ? <Loader2 className="mr-1 h-4 w-4 animate-spin" /> : null}
+                Unassign Training
+              </Button>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
 
       <div className="space-y-4">
         <h2 className="text-lg font-semibold" data-testid="text-certificates-heading">Certificates</h2>

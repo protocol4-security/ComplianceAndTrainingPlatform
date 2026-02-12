@@ -6,9 +6,9 @@ import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Progress } from "@/components/ui/progress";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { Search, Users, CheckCircle, AlertTriangle, Clock, Award, Eye, X, Loader2 } from "lucide-react";
+import { Search, Users, CheckCircle, AlertTriangle, Clock, Award, Eye, Loader2 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest } from "@/lib/queryClient";
 import { useAuth } from "@/lib/auth";
@@ -66,6 +66,7 @@ export default function TrainingTrackerPage() {
   const { user: currentUser } = useAuth();
   const isAdmin = currentUser?.role === "OWNER" || currentUser?.role === "OFFICE_ADMIN" || currentUser?.role === "COMPLIANCE_OFFICER";
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [confirmUnassign, setConfirmUnassign] = useState<{ assignmentId: string; moduleTitle: string } | null>(null);
 
   const unassignMutation = useMutation({
     mutationFn: async (assignmentId: string) => {
@@ -79,10 +80,12 @@ export default function TrainingTrackerPage() {
       }
       toast({ title: "Training unassigned" });
       setDeletingId(null);
+      setConfirmUnassign(null);
     },
     onError: (err: any) => {
       toast({ variant: "destructive", title: "Failed to unassign", description: err.message });
       setDeletingId(null);
+      setConfirmUnassign(null);
     },
   });
 
@@ -294,17 +297,16 @@ export default function TrainingTrackerPage() {
                         {statusBadge(mod.status)}
                         {isAdmin && (
                           <Button
-                            variant="ghost"
-                            size="icon"
-                            onClick={() => unassignMutation.mutate(mod.assignmentId)}
+                            variant="outline"
+                            size="sm"
+                            onClick={() => setConfirmUnassign({ assignmentId: mod.assignmentId, moduleTitle: mod.moduleTitle })}
                             disabled={unassignMutation.isPending && deletingId === mod.assignmentId}
                             data-testid={`button-unassign-${mod.assignmentId}`}
                           >
                             {unassignMutation.isPending && deletingId === mod.assignmentId ? (
-                              <Loader2 className="h-4 w-4 animate-spin" />
-                            ) : (
-                              <X className="h-4 w-4" />
-                            )}
+                              <Loader2 className="mr-1 h-3 w-3 animate-spin" />
+                            ) : null}
+                            Unassign
                           </Button>
                         )}
                       </div>
@@ -314,6 +316,37 @@ export default function TrainingTrackerPage() {
               )}
             </div>
           )}
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={!!confirmUnassign} onOpenChange={(open) => { if (!open) setConfirmUnassign(null); }}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Unassign Training</DialogTitle>
+            <DialogDescription>This action cannot be undone.</DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4">
+            <div className="flex items-start gap-3 rounded-md border border-destructive/30 bg-destructive/5 p-3">
+              <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-destructive" />
+              <p className="text-sm">
+                Are you sure you want to unassign <span className="font-semibold">{confirmUnassign?.moduleTitle}</span>? Any progress the staff member has made on this training will be lost. This action cannot be undone.
+              </p>
+            </div>
+            <div className="flex justify-end gap-2">
+              <Button variant="outline" onClick={() => setConfirmUnassign(null)} data-testid="button-cancel-unassign">
+                Cancel
+              </Button>
+              <Button
+                variant="destructive"
+                onClick={() => { if (confirmUnassign) unassignMutation.mutate(confirmUnassign.assignmentId); }}
+                disabled={unassignMutation.isPending}
+                data-testid="button-confirm-unassign"
+              >
+                {unassignMutation.isPending ? <Loader2 className="mr-1 h-4 w-4 animate-spin" /> : null}
+                Unassign Training
+              </Button>
+            </div>
+          </div>
         </DialogContent>
       </Dialog>
     </div>
