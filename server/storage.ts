@@ -110,6 +110,7 @@ export interface IStorage {
   getEvidenceByOrg(orgId: string, dateFrom?: Date, dateTo?: Date): Promise<ComplianceTaskEvidence[]>;
   createEvidence(e: InsertComplianceTaskEvidence): Promise<ComplianceTaskEvidence>;
   getEvidence(id: string): Promise<ComplianceTaskEvidence | undefined>;
+  updateEvidence(id: string, data: Partial<{ fileName: string; filePath: string; fileSize: number; mimeType: string; uploadedByUserId: string; createdAt: Date }>): Promise<ComplianceTaskEvidence>;
   deleteEvidence(id: string): Promise<void>;
   getExportJob(id: string): Promise<ExportJob | undefined>;
 
@@ -507,6 +508,11 @@ export class DatabaseStorage implements IStorage {
 
   async getEvidence(id: string): Promise<ComplianceTaskEvidence | undefined> {
     const [result] = await db.select().from(complianceTaskEvidence).where(eq(complianceTaskEvidence.id, id));
+    return result;
+  }
+
+  async updateEvidence(id: string, data: Partial<{ fileName: string; filePath: string; fileSize: number; mimeType: string; uploadedByUserId: string; createdAt: Date }>): Promise<ComplianceTaskEvidence> {
+    const [result] = await db.update(complianceTaskEvidence).set(data).where(eq(complianceTaskEvidence.id, id)).returning();
     return result;
   }
 

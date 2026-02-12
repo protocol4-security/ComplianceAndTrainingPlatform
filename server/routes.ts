@@ -2943,6 +2943,63 @@ export async function registerRoutes(
     }
   });
 
+  app.put("/api/tasks/:taskId/evidence/:evidenceId", requireRole("OWNER", "OFFICE_ADMIN", "COMPLIANCE_OFFICER"), upload.single("file"), async (req, res) => {
+    try {
+      const instance = await storage.getComplianceTaskInstance(req.params.taskId);
+      if (!instance || instance.orgId !== req.session.orgId!) {
+        return res.status(404).json({ message: "Task not found" });
+      }
+
+      const evidence = await storage.getEvidence(req.params.evidenceId);
+      if (!evidence || evidence.taskInstanceId !== instance.id) {
+        return res.status(404).json({ message: "Evidence not found" });
+      }
+
+      if (!req.file) {
+        return res.status(400).json({ message: "No file uploaded" });
+      }
+
+      const oldPath = path.join(uploadsDir, evidence.filePath);
+      if (fs.existsSync(oldPath)) {
+        fs.unlinkSync(oldPath);
+      }
+
+      const updated = await storage.updateEvidence(evidence.id, {
+        fileName: req.file.originalname,
+        filePath: req.file.filename,
+        fileSize: req.file.size,
+        mimeType: req.file.mimetype,
+        uploadedByUserId: req.session.userId!,
+        createdAt: new Date(),
+      });
+
+      const template = await storage.getComplianceTaskTemplate(instance.templateId);
+      await storage.createAuditEvent({
+        orgId: req.session.orgId!,
+        actorUserId: req.session.userId!,
+        type: "COMPLIANCE_EVIDENCE_REUPLOADED",
+        metadata: { task: template?.title, oldFileName: evidence.fileName, newFileName: req.file.originalname },
+      });
+
+      res.json(updated);
+    } catch (err: any) {
+      res.status(400).json({ message: err.message });
+    }
+  });
+
+  app.get("/api/tasks/:taskId/evidence-status", requireAuth, async (req, res) => {
+    const instance = await storage.getComplianceTaskInstance(req.params.taskId);
+    if (!instance || instance.orgId !== req.session.orgId!) {
+      return res.status(404).json({ message: "Task not found" });
+    }
+    const allEvidence = await storage.getEvidenceByInstance(instance.id);
+    const statuses: Record<string, boolean> = {};
+    for (const ev of allEvidence) {
+      statuses[ev.id] = fs.existsSync(path.join(uploadsDir, ev.filePath));
+    }
+    res.json(statuses);
+  });
+
   app.delete("/api/tasks/:taskId/evidence/:evidenceId", requireRole("OWNER", "OFFICE_ADMIN", "COMPLIANCE_OFFICER"), async (req, res) => {
     const instance = await storage.getComplianceTaskInstance(req.params.taskId);
     if (!instance || instance.orgId !== req.session.orgId!) {

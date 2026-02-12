@@ -20,6 +20,7 @@ import {
   AlertTriangle,
   Download,
   Info,
+  RefreshCw,
 } from "lucide-react";
 import {
   Tooltip,
@@ -111,7 +112,9 @@ export default function TaskDetailPage() {
   const [, navigate] = useLocation();
   const { toast } = useToast();
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const reuploadInputRef = useRef<HTMLInputElement>(null);
   const [uploadingItemId, setUploadingItemId] = useState<string | null>(null);
+  const [reuploadingEvidenceId, setReuploadingEvidenceId] = useState<string | null>(null);
   const [notes, setNotes] = useState<string>("");
   const [notesInitialized, setNotesInitialized] = useState(false);
 
@@ -194,6 +197,50 @@ export default function TaskDetailPage() {
       toast({ title: "Error", description: err.message, variant: "destructive" });
     },
   });
+
+  const { data: evidenceStatus } = useQuery<Record<string, boolean>>({
+    queryKey: ["/api/tasks", id, "evidence-status"],
+    queryFn: async () => {
+      const res = await fetch(`/api/tasks/${id}/evidence-status`, { credentials: "include" });
+      if (!res.ok) return {};
+      return res.json();
+    },
+    enabled: !!data,
+  });
+
+  const reuploadEvidenceMutation = useMutation({
+    mutationFn: async ({ file, evidenceId }: { file: File; evidenceId: string }) => {
+      const formData = new FormData();
+      formData.append("file", file);
+      const res = await fetch(`/api/tasks/${id}/evidence/${evidenceId}`, {
+        method: "PUT",
+        body: formData,
+        credentials: "include",
+      });
+      if (!res.ok) {
+        const err = await res.json();
+        throw new Error(err.message);
+      }
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/tasks", id] });
+      queryClient.invalidateQueries({ queryKey: ["/api/tasks", id, "evidence-status"] });
+      toast({ title: "Evidence re-uploaded" });
+      setReuploadingEvidenceId(null);
+    },
+    onError: (err: any) => {
+      toast({ title: "Re-upload failed", description: err.message, variant: "destructive" });
+    },
+  });
+
+  const handleReuploadSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file && reuploadingEvidenceId) {
+      reuploadEvidenceMutation.mutate({ file, evidenceId: reuploadingEvidenceId });
+    }
+    e.target.value = "";
+  };
 
   const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>, checklistItemId?: string) => {
     const file = e.target.files?.[0];
@@ -364,43 +411,74 @@ export default function TaskDetailPage() {
 
                 {item.evidence.length > 0 && (
                   <div className="ml-7 space-y-1.5">
-                    {item.evidence.map((ev) => (
-                      <div
-                        key={ev.id}
-                        className="flex items-center justify-between gap-2 rounded-md bg-muted/50 px-3 py-1.5 text-sm"
-                        data-testid={`evidence-${ev.id}`}
-                      >
-                        <div className="flex items-center gap-2 min-w-0">
-                          <FileText className="h-3 w-3 shrink-0 text-muted-foreground" />
-                          <span className="truncate">{ev.fileName}</span>
-                          <span className="text-xs text-muted-foreground shrink-0">
-                            ({formatFileSize(ev.fileSize)})
-                          </span>
+                    {item.evidence.map((ev) => {
+                      const fileMissing = evidenceStatus && evidenceStatus[ev.id] === false;
+                      return (
+                        <div
+                          key={ev.id}
+                          className={`flex items-center justify-between gap-2 rounded-md px-3 py-1.5 text-sm ${fileMissing ? "bg-destructive/10 border border-destructive/30" : "bg-muted/50"}`}
+                          data-testid={`evidence-${ev.id}`}
+                        >
+                          <div className="flex items-center gap-2 min-w-0">
+                            <FileText className={`h-3 w-3 shrink-0 ${fileMissing ? "text-destructive" : "text-muted-foreground"}`} />
+                            <span className="truncate">{ev.fileName}</span>
+                            <span className="text-xs text-muted-foreground shrink-0">
+                              ({formatFileSize(ev.fileSize)})
+                            </span>
+                            {fileMissing && (
+                              <Badge variant="destructive" className="text-xs shrink-0" data-testid={`badge-missing-${ev.id}`}>
+                                File Missing
+                              </Badge>
+                            )}
+                          </div>
+                          <div className="flex items-center gap-1 shrink-0">
+                            {(data.status !== "COMPLETED" || fileMissing) && (
+                              <Tooltip>
+                                <TooltipTrigger asChild>
+                                  <Button
+                                    size="icon"
+                                    variant="ghost"
+                                    onClick={() => {
+                                      setReuploadingEvidenceId(ev.id);
+                                      reuploadInputRef.current?.click();
+                                    }}
+                                    disabled={reuploadEvidenceMutation.isPending}
+                                    data-testid={`button-reupload-${ev.id}`}
+                                  >
+                                    <RefreshCw className="h-3 w-3" />
+                                  </Button>
+                                </TooltipTrigger>
+                                <TooltipContent side="bottom" className="text-xs">
+                                  {fileMissing ? "Re-upload missing file" : "Replace file"}
+                                </TooltipContent>
+                              </Tooltip>
+                            )}
+                            {!fileMissing && (
+                              <a
+                                href={`/api/uploads/${ev.filePath}`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                              >
+                                <Button size="icon" variant="ghost" data-testid={`button-download-${ev.id}`}>
+                                  <Download className="h-3 w-3" />
+                                </Button>
+                              </a>
+                            )}
+                            {data.status !== "COMPLETED" && (
+                              <Button
+                                size="icon"
+                                variant="ghost"
+                                onClick={() => deleteEvidenceMutation.mutate(ev.id)}
+                                disabled={deleteEvidenceMutation.isPending}
+                                data-testid={`button-delete-evidence-${ev.id}`}
+                              >
+                                <Trash2 className="h-3 w-3" />
+                              </Button>
+                            )}
+                          </div>
                         </div>
-                        <div className="flex items-center gap-1 shrink-0">
-                          <a
-                            href={`/api/uploads/${ev.filePath}`}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                          >
-                            <Button size="icon" variant="ghost" data-testid={`button-download-${ev.id}`}>
-                              <Download className="h-3 w-3" />
-                            </Button>
-                          </a>
-                          {data.status !== "COMPLETED" && (
-                            <Button
-                              size="icon"
-                              variant="ghost"
-                              onClick={() => deleteEvidenceMutation.mutate(ev.id)}
-                              disabled={deleteEvidenceMutation.isPending}
-                              data-testid={`button-delete-evidence-${ev.id}`}
-                            >
-                              <Trash2 className="h-3 w-3" />
-                            </Button>
-                          )}
-                        </div>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 )}
               </li>
@@ -415,41 +493,73 @@ export default function TaskDetailPage() {
             <h3 className="font-semibold">General Evidence</h3>
           </CardHeader>
           <CardContent className="pt-2 space-y-1.5">
-            {data.generalEvidence.map((ev) => (
-              <div
-                key={ev.id}
-                className="flex items-center justify-between gap-2 rounded-md bg-muted/50 px-3 py-1.5 text-sm"
-                data-testid={`general-evidence-${ev.id}`}
-              >
-                <div className="flex items-center gap-2 min-w-0">
-                  <FileText className="h-3 w-3 shrink-0 text-muted-foreground" />
-                  <span className="truncate">{ev.fileName}</span>
-                  <span className="text-xs text-muted-foreground">
-                    ({formatFileSize(ev.fileSize)}) - {ev.uploadedByName}
-                  </span>
+            {data.generalEvidence.map((ev) => {
+              const fileMissing = evidenceStatus && evidenceStatus[ev.id] === false;
+              return (
+                <div
+                  key={ev.id}
+                  className={`flex items-center justify-between gap-2 rounded-md px-3 py-1.5 text-sm ${fileMissing ? "bg-destructive/10 border border-destructive/30" : "bg-muted/50"}`}
+                  data-testid={`general-evidence-${ev.id}`}
+                >
+                  <div className="flex items-center gap-2 min-w-0">
+                    <FileText className={`h-3 w-3 shrink-0 ${fileMissing ? "text-destructive" : "text-muted-foreground"}`} />
+                    <span className="truncate">{ev.fileName}</span>
+                    <span className="text-xs text-muted-foreground">
+                      ({formatFileSize(ev.fileSize)}) - {ev.uploadedByName}
+                    </span>
+                    {fileMissing && (
+                      <Badge variant="destructive" className="text-xs shrink-0" data-testid={`badge-missing-${ev.id}`}>
+                        File Missing
+                      </Badge>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-1 shrink-0">
+                    {(data.status !== "COMPLETED" || fileMissing) && (
+                      <Tooltip>
+                        <TooltipTrigger asChild>
+                          <Button
+                            size="icon"
+                            variant="ghost"
+                            onClick={() => {
+                              setReuploadingEvidenceId(ev.id);
+                              reuploadInputRef.current?.click();
+                            }}
+                            disabled={reuploadEvidenceMutation.isPending}
+                            data-testid={`button-reupload-${ev.id}`}
+                          >
+                            <RefreshCw className="h-3 w-3" />
+                          </Button>
+                        </TooltipTrigger>
+                        <TooltipContent side="bottom" className="text-xs">
+                          {fileMissing ? "Re-upload missing file" : "Replace file"}
+                        </TooltipContent>
+                      </Tooltip>
+                    )}
+                    {!fileMissing && (
+                      <a
+                        href={`/api/uploads/${ev.filePath}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        <Button size="icon" variant="ghost" data-testid={`button-download-general-${ev.id}`}>
+                          <Download className="h-3 w-3" />
+                        </Button>
+                      </a>
+                    )}
+                    {data.status !== "COMPLETED" && (
+                      <Button
+                        size="icon"
+                        variant="ghost"
+                        onClick={() => deleteEvidenceMutation.mutate(ev.id)}
+                        data-testid={`button-delete-general-${ev.id}`}
+                      >
+                        <Trash2 className="h-3 w-3" />
+                      </Button>
+                    )}
+                  </div>
                 </div>
-                <div className="flex items-center gap-1 shrink-0">
-                  <a
-                    href={`/api/uploads/${ev.filePath}`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                  >
-                    <Button size="icon" variant="ghost">
-                      <Download className="h-3 w-3" />
-                    </Button>
-                  </a>
-                  {data.status !== "COMPLETED" && (
-                    <Button
-                      size="icon"
-                      variant="ghost"
-                      onClick={() => deleteEvidenceMutation.mutate(ev.id)}
-                    >
-                      <Trash2 className="h-3 w-3" />
-                    </Button>
-                  )}
-                </div>
-              </div>
-            ))}
+              );
+            })}
           </CardContent>
         </Card>
       )}
@@ -511,6 +621,13 @@ export default function TaskDetailPage() {
         className="hidden"
         onChange={(e) => handleFileSelect(e, uploadingItemId || undefined)}
         data-testid="input-file-upload"
+      />
+      <input
+        ref={reuploadInputRef}
+        type="file"
+        className="hidden"
+        onChange={handleReuploadSelect}
+        data-testid="input-file-reupload"
       />
     </div>
   );
