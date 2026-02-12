@@ -187,6 +187,7 @@ export const complianceChecklistItemTemplates = pgTable("compliance_checklist_it
   taskTemplateId: varchar("task_template_id").notNull().references(() => complianceTaskTemplates.id),
   label: text("label").notNull(),
   requiresEvidence: boolean("requires_evidence").default(false).notNull(),
+  evidenceGuidance: text("evidence_guidance"),
   sortOrder: integer("sort_order").notNull().default(0),
 });
 

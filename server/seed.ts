@@ -1078,7 +1078,7 @@ interface TaskTemplateSeed {
   track: string;
   riskWeight: number;
   sortOrder: number;
-  checklist: { label: string; requiresEvidence: boolean }[];
+  checklist: { label: string; requiresEvidence: boolean; evidenceGuidance?: string }[];
 }
 
 const complianceTaskSeeds: TaskTemplateSeed[] = [
@@ -1093,8 +1093,8 @@ const complianceTaskSeeds: TaskTemplateSeed[] = [
       { label: "Document current security measures for each system", requiresEvidence: false },
       { label: "Assess threats and vulnerabilities", requiresEvidence: false },
       { label: "Determine risk levels for identified threats", requiresEvidence: false },
-      { label: "Create risk mitigation plan", requiresEvidence: true },
-      { label: "Upload completed risk assessment report", requiresEvidence: true },
+      { label: "Create risk mitigation plan", requiresEvidence: true, evidenceGuidance: "Upload a document listing each identified risk, its severity level, and the specific steps your office will take to address it. Include responsible parties and target dates. PDF or Word format preferred." },
+      { label: "Upload completed risk assessment report", requiresEvidence: true, evidenceGuidance: "Upload the full risk assessment report covering all systems that handle ePHI. Should include: systems inventory, threat analysis, vulnerability assessment, risk levels, and current safeguards. Signed and dated by the assessor." },
     ],
   },
   {
@@ -1108,7 +1108,7 @@ const complianceTaskSeeds: TaskTemplateSeed[] = [
       { label: "Update NPP if regulations changed", requiresEvidence: false },
       { label: "Verify NPP is posted in the office", requiresEvidence: false },
       { label: "Confirm patient acknowledgment process is working", requiresEvidence: false },
-      { label: "Upload updated NPP document", requiresEvidence: true },
+      { label: "Upload updated NPP document", requiresEvidence: true, evidenceGuidance: "Upload your current Notice of Privacy Practices (NPP). Must include: effective date, uses/disclosures of PHI, patient rights, breach notification procedures, and privacy officer contact information. PDF format preferred." },
     ],
   },
   {
@@ -1121,8 +1121,8 @@ const complianceTaskSeeds: TaskTemplateSeed[] = [
       { label: "List all vendors with access to PHI", requiresEvidence: false },
       { label: "Verify BAA exists for each vendor", requiresEvidence: false },
       { label: "Review BAA terms for compliance", requiresEvidence: false },
-      { label: "Renew or update expired BAAs", requiresEvidence: true },
-      { label: "Upload BAA tracking spreadsheet", requiresEvidence: true },
+      { label: "Renew or update expired BAAs", requiresEvidence: true, evidenceGuidance: "Upload signed copies of any renewed or updated Business Associate Agreements. Each BAA should identify the vendor, scope of PHI access, security obligations, and breach notification requirements." },
+      { label: "Upload BAA tracking spreadsheet", requiresEvidence: true, evidenceGuidance: "Upload a spreadsheet or document listing all vendors with PHI access. Include: vendor name, BAA status (current/expired), expiration date, type of PHI accessed, and date last reviewed. CSV, Excel, or PDF format." },
     ],
   },
   {
@@ -1134,7 +1134,7 @@ const complianceTaskSeeds: TaskTemplateSeed[] = [
     checklist: [
       { label: "Confirm all active staff have current-year HIPAA training assignments", requiresEvidence: false },
       { label: "Follow up with staff who have incomplete training", requiresEvidence: false },
-      { label: "Export training completion report", requiresEvidence: true },
+      { label: "Export training completion report", requiresEvidence: true, evidenceGuidance: "Upload a training completion report showing all staff members, their assigned HIPAA modules, completion dates, and quiz scores. Can be exported from the Training page in Protocol4 or uploaded as a separate document." },
       { label: "Document any staff exemptions or extensions", requiresEvidence: false },
     ],
   },
@@ -1149,7 +1149,7 @@ const complianceTaskSeeds: TaskTemplateSeed[] = [
       { label: "Update job classifications and exposure determinations", requiresEvidence: false },
       { label: "Verify engineering controls and work practice controls", requiresEvidence: false },
       { label: "Update post-exposure evaluation procedures", requiresEvidence: false },
-      { label: "Upload updated Exposure Control Plan", requiresEvidence: true },
+      { label: "Upload updated Exposure Control Plan", requiresEvidence: true, evidenceGuidance: "Upload the reviewed Exposure Control Plan (ECP). Must include: exposure determination by job classification, schedule of implementation, hepatitis B vaccination policy, post-exposure procedures, and annual review date. Signed by the reviewer." },
     ],
   },
   {
@@ -1161,7 +1161,7 @@ const complianceTaskSeeds: TaskTemplateSeed[] = [
     checklist: [
       { label: "Identify all employees with occupational exposure", requiresEvidence: false },
       { label: "Confirm BBP training completed for all at-risk staff", requiresEvidence: false },
-      { label: "Export BBP training completion records", requiresEvidence: true },
+      { label: "Export BBP training completion records", requiresEvidence: true, evidenceGuidance: "Upload Bloodborne Pathogen training completion records for all at-risk employees. Should include: employee name, job classification, training date, and trainer name. PDF or spreadsheet format." },
       { label: "Document any training deficiencies and remediation plan", requiresEvidence: false },
     ],
   },
@@ -1176,7 +1176,7 @@ const complianceTaskSeeds: TaskTemplateSeed[] = [
       { label: "Verify Safety Data Sheets are current and accessible", requiresEvidence: false },
       { label: "Confirm chemical labeling is correct", requiresEvidence: false },
       { label: "Review HazCom training records", requiresEvidence: false },
-      { label: "Upload updated chemical inventory list", requiresEvidence: true },
+      { label: "Upload updated chemical inventory list", requiresEvidence: true, evidenceGuidance: "Upload a complete inventory of all hazardous chemicals in your office. Include: product name, manufacturer, SDS availability status, location stored, and date last reviewed. Spreadsheet or PDF format." },
     ],
   },
   {
@@ -1188,9 +1188,9 @@ const complianceTaskSeeds: TaskTemplateSeed[] = [
     checklist: [
       { label: "Review evacuation routes and maps", requiresEvidence: false },
       { label: "Update emergency contact information", requiresEvidence: false },
-      { label: "Verify fire extinguisher inspections are current", requiresEvidence: true },
+      { label: "Verify fire extinguisher inspections are current", requiresEvidence: true, evidenceGuidance: "Upload fire extinguisher inspection tags or a log showing monthly visual inspections and annual professional inspections. Include: extinguisher location, inspection date, inspector name, and pass/fail status." },
       { label: "Conduct or schedule emergency drill", requiresEvidence: false },
-      { label: "Upload updated emergency action plan", requiresEvidence: true },
+      { label: "Upload updated emergency action plan", requiresEvidence: true, evidenceGuidance: "Upload your current Emergency Action Plan document. Should include: evacuation routes, assembly points, emergency contacts, staff role assignments, and date of last drill. PDF format preferred." },
     ],
   },
 ];
@@ -1217,6 +1217,7 @@ async function seedComplianceTaskTemplates(orgId: string, ownerId: string) {
         taskTemplateId: template.id,
         label: seed.checklist[i].label,
         requiresEvidence: seed.checklist[i].requiresEvidence,
+        evidenceGuidance: seed.checklist[i].evidenceGuidance || null,
         sortOrder: i,
       });
     }

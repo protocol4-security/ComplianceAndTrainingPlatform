@@ -19,7 +19,13 @@ import {
   Clock,
   AlertTriangle,
   Download,
+  Info,
 } from "lucide-react";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 import { useState, useRef } from "react";
 
 interface EvidenceItem {
@@ -42,6 +48,7 @@ interface ChecklistItem {
   templateItemId: string;
   label: string;
   requiresEvidence: boolean;
+  evidenceGuidance: string | null;
   isCompleted: boolean;
   completedAt: string | null;
   completedByName: string | null;
@@ -312,9 +319,23 @@ export default function TaskDetailPage() {
                         {item.label}
                       </span>
                       {item.requiresEvidence && (
-                        <Badge variant="outline" className="text-xs">
-                          Evidence Required
-                        </Badge>
+                        <span className="inline-flex items-center gap-1">
+                          <Badge variant="outline" className="text-xs" data-testid={`badge-evidence-required-${item.id}`}>
+                            Evidence Required
+                          </Badge>
+                          {item.evidenceGuidance && (
+                            <Tooltip>
+                              <TooltipTrigger asChild>
+                                <button type="button" className="inline-flex" data-testid={`tooltip-evidence-guidance-${item.id}`}>
+                                  <Info className="h-3.5 w-3.5 text-muted-foreground" />
+                                </button>
+                              </TooltipTrigger>
+                              <TooltipContent side="bottom" className="max-w-xs text-xs" data-testid={`tooltip-content-evidence-${item.id}`}>
+                                {item.evidenceGuidance}
+                              </TooltipContent>
+                            </Tooltip>
+                          )}
+                        </span>
                       )}
                     </div>
                     {item.completedByName && item.completedAt && (

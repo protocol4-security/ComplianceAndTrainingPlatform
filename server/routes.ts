@@ -2744,13 +2744,16 @@ export async function registerRoutes(
 
     const completedBy = instance.completedByUserId ? staff.find(s => s.id === instance.completedByUserId) : null;
 
+    const checklistTemplates = template ? await storage.getChecklistItemTemplatesByTask(template.id) : [];
     const enrichedChecklist = await Promise.all(checklistItems.map(async (item) => {
       const itemEvidence = evidence.filter(e => e.checklistItemId === item.id);
       const completedByUser = item.completedByUserId ? staff.find(s => s.id === item.completedByUserId) : null;
+      const templateItem = checklistTemplates.find(t => t.id === item.templateItemId);
       return {
         ...item,
         completedAt: item.completedAt ? item.completedAt.toISOString() : null,
         completedByName: completedByUser?.name || null,
+        evidenceGuidance: templateItem?.evidenceGuidance || null,
         evidence: itemEvidence.map(e => ({
           ...e,
           createdAt: e.createdAt.toISOString(),
