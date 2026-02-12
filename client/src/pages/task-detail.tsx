@@ -392,19 +392,21 @@ export default function TaskDetailPage() {
                       </p>
                     )}
                   </div>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => {
-                      setUploadingItemId(item.id);
-                      fileInputRef.current?.click();
-                    }}
-                    disabled={uploadEvidenceMutation.isPending}
-                    data-testid={`button-upload-evidence-${item.id}`}
-                  >
-                    <Upload className="h-3 w-3 mr-1" />
-                    {item.evidence.length > 0 ? "Re-upload" : "Upload"}
-                  </Button>
+                  {item.evidence.length === 0 && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => {
+                        setUploadingItemId(item.id);
+                        fileInputRef.current?.click();
+                      }}
+                      disabled={uploadEvidenceMutation.isPending}
+                      data-testid={`button-upload-evidence-${item.id}`}
+                    >
+                      <Upload className="h-3 w-3 mr-1" />
+                      Upload
+                    </Button>
+                  )}
                 </div>
 
                 {item.evidence.length > 0 && (
