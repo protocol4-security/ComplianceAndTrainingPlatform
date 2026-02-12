@@ -462,17 +462,15 @@ export default function TaskDetailPage() {
                                 </Button>
                               </a>
                             )}
-                            {data.status !== "COMPLETED" && (
-                              <Button
-                                size="icon"
-                                variant="ghost"
-                                onClick={() => deleteEvidenceMutation.mutate(ev.id)}
-                                disabled={deleteEvidenceMutation.isPending}
-                                data-testid={`button-delete-evidence-${ev.id}`}
-                              >
-                                <Trash2 className="h-3 w-3" />
-                              </Button>
-                            )}
+                            <Button
+                              size="icon"
+                              variant="ghost"
+                              onClick={() => deleteEvidenceMutation.mutate(ev.id)}
+                              disabled={deleteEvidenceMutation.isPending}
+                              data-testid={`button-delete-evidence-${ev.id}`}
+                            >
+                              <Trash2 className="h-3 w-3" />
+                            </Button>
                           </div>
                         </div>
                       );
@@ -542,16 +540,14 @@ export default function TaskDetailPage() {
                         </Button>
                       </a>
                     )}
-                    {data.status !== "COMPLETED" && (
-                      <Button
-                        size="icon"
-                        variant="ghost"
-                        onClick={() => deleteEvidenceMutation.mutate(ev.id)}
-                        data-testid={`button-delete-general-${ev.id}`}
-                      >
-                        <Trash2 className="h-3 w-3" />
-                      </Button>
-                    )}
+                    <Button
+                      size="icon"
+                      variant="ghost"
+                      onClick={() => deleteEvidenceMutation.mutate(ev.id)}
+                      data-testid={`button-delete-general-${ev.id}`}
+                    >
+                      <Trash2 className="h-3 w-3" />
+                    </Button>
                   </div>
                 </div>
               );
