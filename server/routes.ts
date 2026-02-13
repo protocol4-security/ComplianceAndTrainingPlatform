@@ -1123,6 +1123,25 @@ export async function registerRoutes(
             });
           }
 
+          const assignOnHireDocs = await storage.getAssignOnHireComplianceDocs(req.session.orgId!);
+          for (const doc of assignOnHireDocs) {
+            const latestVersion = await storage.getLatestPublishedVersion(doc.id);
+            if (latestVersion) {
+              try {
+                await storage.createDocAckAssignment({
+                  orgId: req.session.orgId!,
+                  documentVersionId: latestVersion.id,
+                  assignedToUserId: user.id,
+                  assignedByUserId: req.session.userId!,
+                  status: "ASSIGNED",
+                  dueAt: null,
+                });
+              } catch (e) {
+                console.error("Failed to auto-assign doc on hire (bulk):", e);
+              }
+            }
+          }
+
           results.created.push(row.email);
         } catch (err: any) {
           results.errors.push(`${row.email}: ${err.message}`);
