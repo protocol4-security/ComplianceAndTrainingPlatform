@@ -1,9 +1,5 @@
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { useForm } from "react-hook-form";
-import { zodResolver } from "@hookform/resolvers/zod";
-import { assignTrainingSchema, assignTrackSchema, assignByRoleSchema, assignTrackByRoleSchema } from "@shared/schema";
-import { z } from "zod";
 import { Link } from "wouter";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -12,7 +8,6 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, DialogDescription } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { BookOpen, Clock, ArrowRight, Loader2, Send, Users, CheckCircle, Pencil, UserPlus } from "lucide-react";
@@ -23,11 +18,6 @@ import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useAuth } from "@/lib/auth";
 import { useLocation } from "wouter";
 import type { ModuleTemplate, User } from "@shared/schema";
-
-type AssignForm = z.infer<typeof assignTrainingSchema>;
-type AssignTrackForm = z.infer<typeof assignTrackSchema>;
-type AssignByRoleForm = z.infer<typeof assignByRoleSchema>;
-type AssignTrackByRoleForm = z.infer<typeof assignTrackByRoleSchema>;
 
 interface MyTraining {
   id: string;
@@ -83,14 +73,14 @@ export default function TrainingPage() {
   const { user } = useAuth();
   const [, navigate] = useLocation();
   const [assignOpen, setAssignOpen] = useState(false);
-  const [assignByRoleOpen, setAssignByRoleOpen] = useState(false);
-  const [assignEntireOfficeOpen, setAssignEntireOfficeOpen] = useState(false);
-  const [assignMode, setAssignMode] = useState<"module" | "track">("module");
-  const [assignByRoleMode, setAssignByRoleMode] = useState<"module" | "track">("module");
-  const [assignEntireOfficeMode, setAssignEntireOfficeMode] = useState<"module" | "track">("module");
-  const [entireOfficeModuleId, setEntireOfficeModuleId] = useState("");
-  const [entireOfficeTrack, setEntireOfficeTrack] = useState("");
-  const [entireOfficeDueDate, setEntireOfficeDueDate] = useState("");
+  const [assignTarget, setAssignTarget] = useState<"office" | "role" | "users">("office");
+  const [assignContentType, setAssignContentType] = useState<"module" | "track">("module");
+  const [assignStep, setAssignStep] = useState<"select" | "confirm">("select");
+  const [assignModuleId, setAssignModuleId] = useState("");
+  const [assignTrack, setAssignTrack] = useState("");
+  const [assignDueDate, setAssignDueDate] = useState("");
+  const [assignSelectedUserIds, setAssignSelectedUserIds] = useState<string[]>([]);
+  const [assignJobFunction, setAssignJobFunction] = useState("");
   const isAdmin = user?.role === "OWNER" || user?.role === "OFFICE_ADMIN" || user?.role === "COMPLIANCE_OFFICER";
 
   const assignAtHireMutation = useMutation({
@@ -132,145 +122,85 @@ export default function TrainingPage() {
   const { data: jobFunctionsData } = useQuery<{ id: string; name: string; isBuiltIn: boolean }[]>({ queryKey: ["/api/job-functions"], enabled: isAdmin });
   const allJobFunctions = jobFunctionsData?.map(j => j.name) || ["Dentist", "Hygienist", "Assistant", "Front Desk", "Office Manager"];
 
-  const form = useForm<AssignForm>({
-    resolver: zodResolver(assignTrainingSchema),
-    defaultValues: { userIds: [], moduleTemplateId: "", dueDate: "" },
-  });
+  function resetAssignDialog() {
+    setAssignTarget("office");
+    setAssignContentType("module");
+    setAssignStep("select");
+    setAssignModuleId("");
+    setAssignTrack("");
+    setAssignDueDate("");
+    setAssignSelectedUserIds([]);
+    setAssignJobFunction("");
+  }
 
-  const trackForm = useForm<AssignTrackForm>({
-    resolver: zodResolver(assignTrackSchema),
-    defaultValues: { userIds: [], track: "", dueDate: "" },
-  });
-
-  const roleForm = useForm<AssignByRoleForm>({
-    resolver: zodResolver(assignByRoleSchema),
-    defaultValues: { jobFunction: "Dentist", moduleTemplateId: "", dueDate: "" },
-  });
-
-  const roleTrackForm = useForm<AssignTrackByRoleForm>({
-    resolver: zodResolver(assignTrackByRoleSchema),
-    defaultValues: { jobFunction: "Dentist", track: "", dueDate: "" },
-  });
-
-  const assignMutation = useMutation({
-    mutationFn: async (data: AssignForm) => {
-      await apiRequest("POST", "/api/assignments", data);
+  const unifiedAssignMutation = useMutation({
+    mutationFn: async () => {
+      if (!canProceedTrainingAssign()) throw new Error("Please fill in all required fields");
+      const dueDate = assignDueDate || undefined;
+      if (assignTarget === "office") {
+        if (assignContentType === "module") {
+          const res = await apiRequest("POST", "/api/assignments/entire-office", { moduleTemplateId: assignModuleId, dueDate });
+          return res.json();
+        } else {
+          const res = await apiRequest("POST", "/api/assignments/entire-office/by-track", { track: assignTrack, dueDate });
+          return res.json();
+        }
+      } else if (assignTarget === "role") {
+        if (assignContentType === "module") {
+          const res = await apiRequest("POST", "/api/assignments/by-role", { jobFunction: assignJobFunction, moduleTemplateId: assignModuleId, dueDate: assignDueDate });
+          return res.json();
+        } else {
+          const res = await apiRequest("POST", "/api/assignments/by-track-and-role", { jobFunction: assignJobFunction, track: assignTrack, dueDate: assignDueDate });
+          return res.json();
+        }
+      } else {
+        if (assignContentType === "module") {
+          const res = await apiRequest("POST", "/api/assignments", { userIds: assignSelectedUserIds, moduleTemplateId: assignModuleId, dueDate: assignDueDate });
+          const created = await res.json();
+          return { assigned: Array.isArray(created) ? created.length : 0, skipped: assignSelectedUserIds.length - (Array.isArray(created) ? created.length : 0) };
+        } else {
+          const res = await apiRequest("POST", "/api/assignments/by-track", { userIds: assignSelectedUserIds, track: assignTrack, dueDate: assignDueDate });
+          return res.json();
+        }
+      }
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/assignments"] });
-      queryClient.invalidateQueries({ queryKey: ["/api/dashboard"] });
-      setAssignOpen(false);
-      form.reset();
-      toast({ title: "Training assigned successfully" });
-    },
-    onError: (err: any) => {
-      toast({ variant: "destructive", title: "Failed", description: err.message });
-    },
-  });
-
-  const assignTrackMutation = useMutation({
-    mutationFn: async (data: AssignTrackForm) => {
-      const res = await apiRequest("POST", "/api/assignments/by-track", data);
-      return res.json();
-    },
-    onSuccess: (result) => {
-      queryClient.invalidateQueries({ queryKey: ["/api/assignments"] });
-      queryClient.invalidateQueries({ queryKey: ["/api/dashboard"] });
-      setAssignOpen(false);
-      trackForm.reset();
-      toast({
-        title: "Track assigned successfully",
-        description: `${result.assigned} assignment(s) created across ${result.modules} module(s)${result.skipped > 0 ? `, ${result.skipped} already completed` : ""}`,
-      });
-    },
-    onError: (err: any) => {
-      toast({ variant: "destructive", title: "Failed", description: err.message });
-    },
-  });
-
-  const assignByRoleMutation = useMutation({
-    mutationFn: async (data: AssignByRoleForm) => {
-      const res = await apiRequest("POST", "/api/assignments/by-role", data);
-      return res.json();
-    },
-    onSuccess: (result) => {
-      queryClient.invalidateQueries({ queryKey: ["/api/assignments"] });
-      queryClient.invalidateQueries({ queryKey: ["/api/dashboard"] });
-      setAssignByRoleOpen(false);
-      roleForm.reset({ jobFunction: "Dentist", moduleTemplateId: "", dueDate: "" });
-      toast({
-        title: "Training assigned by role",
-        description: `Assigned to ${result.assigned} staff member(s)${result.skipped > 0 ? `, ${result.skipped} already completed` : ""}`,
-      });
-    },
-    onError: (err: any) => {
-      toast({ variant: "destructive", title: "Failed", description: err.message });
-    },
-  });
-
-  const assignTrackByRoleMutation = useMutation({
-    mutationFn: async (data: AssignTrackByRoleForm) => {
-      const res = await apiRequest("POST", "/api/assignments/by-track-and-role", data);
-      return res.json();
-    },
-    onSuccess: (result) => {
-      queryClient.invalidateQueries({ queryKey: ["/api/assignments"] });
-      queryClient.invalidateQueries({ queryKey: ["/api/dashboard"] });
-      setAssignByRoleOpen(false);
-      roleTrackForm.reset({ jobFunction: "Dentist", track: "", dueDate: "" });
-      toast({
-        title: "Track assigned by role",
-        description: `${result.assigned} assignment(s) created across ${result.modules} module(s)${result.skipped > 0 ? `, ${result.skipped} already completed` : ""}`,
-      });
-    },
-    onError: (err: any) => {
-      toast({ variant: "destructive", title: "Failed", description: err.message });
-    },
-  });
-
-  const assignEntireOfficeMutation = useMutation({
-    mutationFn: async (data: { moduleTemplateId: string; dueDate?: string }) => {
-      const res = await apiRequest("POST", "/api/assignments/entire-office", data);
-      return res.json();
-    },
-    onSuccess: (result) => {
+    onSuccess: (result: any) => {
       queryClient.invalidateQueries({ queryKey: ["/api/assignments"] });
       queryClient.invalidateQueries({ queryKey: ["/api/dashboard"] });
       queryClient.invalidateQueries({ queryKey: ["/api/training/tracker"] });
-      setAssignEntireOfficeOpen(false);
-      setEntireOfficeModuleId("");
-      setEntireOfficeDueDate("");
-      toast({
-        title: "Assigned to entire office",
-        description: `${result.assigned} assignment(s) created${result.skipped > 0 ? `, ${result.skipped} skipped` : ""}`,
-      });
+      setAssignOpen(false);
+      resetAssignDialog();
+      const desc = result?.modules
+        ? `${result.assigned} assignment(s) across ${result.modules} module(s)${result.skipped > 0 ? `, ${result.skipped} skipped` : ""}`
+        : `${result.assigned} assignment(s) created${result.skipped > 0 ? `, ${result.skipped} skipped` : ""}`;
+      toast({ title: "Training assigned successfully", description: desc });
     },
     onError: (err: any) => {
       toast({ variant: "destructive", title: "Failed", description: err.message });
     },
   });
 
-  const assignEntireOfficeByTrackMutation = useMutation({
-    mutationFn: async (data: { track: string; dueDate?: string }) => {
-      const res = await apiRequest("POST", "/api/assignments/entire-office/by-track", data);
-      return res.json();
-    },
-    onSuccess: (result) => {
-      queryClient.invalidateQueries({ queryKey: ["/api/assignments"] });
-      queryClient.invalidateQueries({ queryKey: ["/api/dashboard"] });
-      queryClient.invalidateQueries({ queryKey: ["/api/training/tracker"] });
-      setAssignEntireOfficeOpen(false);
-      setEntireOfficeTrack("");
-      setEntireOfficeDueDate("");
-      toast({
-        title: "Track assigned to entire office",
-        description: `${result.assigned} assignment(s) created across ${result.modules} module(s)${result.skipped > 0 ? `, ${result.skipped} skipped` : ""}`,
-      });
-    },
-    onError: (err: any) => {
-      toast({ variant: "destructive", title: "Failed", description: err.message });
-    },
-  });
+  function getTrainingAssignSummary() {
+    const parts: string[] = [];
+    if (assignTarget === "office") parts.push("Entire Office");
+    else if (assignTarget === "role") parts.push(`Job Role: ${assignJobFunction}`);
+    else parts.push(`${assignSelectedUserIds.length} individual user${assignSelectedUserIds.length !== 1 ? "s" : ""}`);
+    if (assignContentType === "module") {
+      const mod = modules?.find(m => m.id === assignModuleId);
+      parts.push(`Module: ${mod ? mod.title : assignModuleId}`);
+    } else {
+      parts.push(`Track: ${assignTrack}`);
+    }
+    return parts;
+  }
+
+  function canProceedTrainingAssign() {
+    if (assignContentType === "module" && !assignModuleId) return false;
+    if (assignContentType === "track" && !assignTrack) return false;
+    if (assignTarget === "role" && !assignJobFunction) return false;
+    if (assignTarget === "users" && assignSelectedUserIds.length === 0) return false;
+    return true;
+  }
 
   const availableTracks = getTrackTabs(modules, trackLabels);
 
@@ -510,199 +440,7 @@ export default function TrainingPage() {
       <div className="flex flex-wrap items-center justify-between gap-4">
         <p className="text-muted-foreground">{modules?.length || 0} modules available</p>
         <div className="flex flex-wrap items-center gap-2">
-            <Dialog open={assignByRoleOpen} onOpenChange={(open) => { setAssignByRoleOpen(open); if (!open) setAssignByRoleMode("module"); }}>
-              <DialogTrigger asChild>
-                <Button variant="outline" data-testid="button-assign-by-role">
-                  <Users className="mr-2 h-4 w-4" />
-                  Assign By Role
-                </Button>
-              </DialogTrigger>
-              <DialogContent className="max-w-md">
-                <DialogHeader>
-                  <DialogTitle>Assign Training By Job Role</DialogTitle>
-                  <DialogDescription>Assign training to all active staff with a specific job function.</DialogDescription>
-                </DialogHeader>
-                <Tabs value={assignByRoleMode} onValueChange={(v) => setAssignByRoleMode(v as "module" | "track")} className="w-full">
-                  <TabsList className="w-full">
-                    <TabsTrigger value="module" className="flex-1" data-testid="tab-role-module">Single Module</TabsTrigger>
-                    <TabsTrigger value="track" className="flex-1" data-testid="tab-role-track">Entire Track</TabsTrigger>
-                  </TabsList>
-                  <TabsContent value="module">
-                    <Form {...roleForm}>
-                      <form onSubmit={roleForm.handleSubmit((v) => assignByRoleMutation.mutate(v))} className="space-y-4">
-                        <FormField control={roleForm.control} name="jobFunction" render={({ field }) => (
-                          <FormItem>
-                            <FormLabel>Job Role</FormLabel>
-                            <Select onValueChange={field.onChange} value={field.value}>
-                              <FormControl><SelectTrigger data-testid="select-role-job"><SelectValue placeholder="Select role" /></SelectTrigger></FormControl>
-                              <SelectContent>
-                                {allJobFunctions.map((job) => (
-                                  <SelectItem key={job} value={job}>
-                                    {job} ({jobRoleCounts[job] || 0} active)
-                                  </SelectItem>
-                                ))}
-                              </SelectContent>
-                            </Select>
-                            <FormMessage />
-                          </FormItem>
-                        )} />
-                        <FormField control={roleForm.control} name="moduleTemplateId" render={({ field }) => (
-                          <FormItem>
-                            <FormLabel>Training Module</FormLabel>
-                            <Select onValueChange={field.onChange} value={field.value}>
-                              <FormControl><SelectTrigger data-testid="select-role-module"><SelectValue placeholder="Select module" /></SelectTrigger></FormControl>
-                              <SelectContent>
-                                {modules?.map((m) => (
-                                  <SelectItem key={m.id} value={m.id}>{m.moduleTrack || m.track}: {m.title}</SelectItem>
-                                ))}
-                              </SelectContent>
-                            </Select>
-                            <FormMessage />
-                          </FormItem>
-                        )} />
-                        <FormField control={roleForm.control} name="dueDate" render={({ field }) => (
-                          <FormItem>
-                            <FormLabel>Due Date (optional)</FormLabel>
-                            <FormControl>
-                              <Input type="date" {...field} data-testid="input-role-due-date" />
-                            </FormControl>
-                            <FormMessage />
-                          </FormItem>
-                        )} />
-                        <Button type="submit" className="w-full" disabled={assignByRoleMutation.isPending} data-testid="button-submit-role-assign">
-                          {assignByRoleMutation.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                          Assign Module to Role
-                        </Button>
-                      </form>
-                    </Form>
-                  </TabsContent>
-                  <TabsContent value="track">
-                    <Form {...roleTrackForm}>
-                      <form onSubmit={roleTrackForm.handleSubmit((v) => assignTrackByRoleMutation.mutate(v))} className="space-y-4">
-                        <FormField control={roleTrackForm.control} name="jobFunction" render={({ field }) => (
-                          <FormItem>
-                            <FormLabel>Job Role</FormLabel>
-                            <Select onValueChange={field.onChange} value={field.value}>
-                              <FormControl><SelectTrigger data-testid="select-role-track-job"><SelectValue placeholder="Select role" /></SelectTrigger></FormControl>
-                              <SelectContent>
-                                {allJobFunctions.map((job) => (
-                                  <SelectItem key={job} value={job}>
-                                    {job} ({jobRoleCounts[job] || 0} active)
-                                  </SelectItem>
-                                ))}
-                              </SelectContent>
-                            </Select>
-                            <FormMessage />
-                          </FormItem>
-                        )} />
-                        <FormField control={roleTrackForm.control} name="track" render={({ field }) => (
-                          <FormItem>
-                            <FormLabel>Training Track</FormLabel>
-                            <Select onValueChange={field.onChange} value={field.value}>
-                              <FormControl><SelectTrigger data-testid="select-role-track"><SelectValue placeholder="Select track" /></SelectTrigger></FormControl>
-                              <SelectContent>
-                                {availableTracks.map((t) => (
-                                  <SelectItem key={t} value={t}>{t} ({getModulesForTrack(modules, t).length} modules)</SelectItem>
-                                ))}
-                              </SelectContent>
-                            </Select>
-                            <FormMessage />
-                          </FormItem>
-                        )} />
-                        <FormField control={roleTrackForm.control} name="dueDate" render={({ field }) => (
-                          <FormItem>
-                            <FormLabel>Due Date (optional)</FormLabel>
-                            <FormControl>
-                              <Input type="date" {...field} data-testid="input-role-track-due-date" />
-                            </FormControl>
-                            <FormMessage />
-                          </FormItem>
-                        )} />
-                        <Button type="submit" className="w-full" disabled={assignTrackByRoleMutation.isPending} data-testid="button-submit-role-track-assign">
-                          {assignTrackByRoleMutation.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                          Assign All in Track to Role
-                        </Button>
-                      </form>
-                    </Form>
-                  </TabsContent>
-                </Tabs>
-              </DialogContent>
-            </Dialog>
-
-            <Dialog open={assignEntireOfficeOpen} onOpenChange={(open) => { setAssignEntireOfficeOpen(open); if (!open) { setAssignEntireOfficeMode("module"); setEntireOfficeModuleId(""); setEntireOfficeTrack(""); setEntireOfficeDueDate(""); } }}>
-              <DialogTrigger asChild>
-                <Button variant="outline" data-testid="button-assign-entire-office">
-                  <Users className="mr-2 h-4 w-4" />
-                  Assign to Entire Office
-                </Button>
-              </DialogTrigger>
-              <DialogContent className="max-w-md">
-                <DialogHeader>
-                  <DialogTitle>Assign to Entire Office</DialogTitle>
-                  <DialogDescription>Assign training to all active staff members in the office.</DialogDescription>
-                </DialogHeader>
-                <Tabs value={assignEntireOfficeMode} onValueChange={(v) => setAssignEntireOfficeMode(v as "module" | "track")} className="w-full">
-                  <TabsList className="w-full">
-                    <TabsTrigger value="module" className="flex-1" data-testid="tab-entire-office-module">Single Module</TabsTrigger>
-                    <TabsTrigger value="track" className="flex-1" data-testid="tab-entire-office-track">Entire Track</TabsTrigger>
-                  </TabsList>
-                  <TabsContent value="module" className="space-y-4">
-                    <div className="space-y-2">
-                      <label className="text-sm font-medium">Training Module</label>
-                      <Select value={entireOfficeModuleId} onValueChange={setEntireOfficeModuleId}>
-                        <SelectTrigger data-testid="select-entire-office-module"><SelectValue placeholder="Select module" /></SelectTrigger>
-                        <SelectContent>
-                          {modules?.map((m) => (
-                            <SelectItem key={m.id} value={m.id}>{m.moduleTrack || m.track}: {m.title}</SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    </div>
-                    <div className="space-y-2">
-                      <label className="text-sm font-medium">Due Date (optional)</label>
-                      <Input type="date" value={entireOfficeDueDate} onChange={(e) => setEntireOfficeDueDate(e.target.value)} data-testid="input-entire-office-due-date" />
-                    </div>
-                    <Button
-                      className="w-full"
-                      disabled={!entireOfficeModuleId || assignEntireOfficeMutation.isPending}
-                      onClick={() => assignEntireOfficeMutation.mutate({ moduleTemplateId: entireOfficeModuleId, dueDate: entireOfficeDueDate || undefined })}
-                      data-testid="button-submit-entire-office"
-                    >
-                      {assignEntireOfficeMutation.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                      Assign to All Staff
-                    </Button>
-                  </TabsContent>
-                  <TabsContent value="track" className="space-y-4">
-                    <div className="space-y-2">
-                      <label className="text-sm font-medium">Training Track</label>
-                      <Select value={entireOfficeTrack} onValueChange={setEntireOfficeTrack}>
-                        <SelectTrigger data-testid="select-entire-office-track"><SelectValue placeholder="Select track" /></SelectTrigger>
-                        <SelectContent>
-                          {availableTracks.map((t) => (
-                            <SelectItem key={t} value={t}>{t} ({getModulesForTrack(modules, t).length} modules)</SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    </div>
-                    <div className="space-y-2">
-                      <label className="text-sm font-medium">Due Date (optional)</label>
-                      <Input type="date" value={entireOfficeDueDate} onChange={(e) => setEntireOfficeDueDate(e.target.value)} data-testid="input-entire-office-track-due-date" />
-                    </div>
-                    <Button
-                      className="w-full"
-                      disabled={!entireOfficeTrack || assignEntireOfficeByTrackMutation.isPending}
-                      onClick={() => assignEntireOfficeByTrackMutation.mutate({ track: entireOfficeTrack, dueDate: entireOfficeDueDate || undefined })}
-                      data-testid="button-submit-entire-office-track"
-                    >
-                      {assignEntireOfficeByTrackMutation.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                      Assign Track to All Staff
-                    </Button>
-                  </TabsContent>
-                </Tabs>
-              </DialogContent>
-            </Dialog>
-
-            <Dialog open={assignOpen} onOpenChange={(open) => { setAssignOpen(open); if (!open) setAssignMode("module"); }}>
+            <Dialog open={assignOpen} onOpenChange={(open) => { setAssignOpen(open); if (!open) resetAssignDialog(); }}>
               <DialogTrigger asChild>
                 <Button data-testid="button-assign-training">
                   <Send className="mr-2 h-4 w-4" />
@@ -711,145 +449,216 @@ export default function TrainingPage() {
               </DialogTrigger>
               <DialogContent className="max-w-md">
                 <DialogHeader>
-                  <DialogTitle>Assign Training</DialogTitle>
-                  <DialogDescription>Select staff members to assign training to.</DialogDescription>
+                  <DialogTitle>{assignStep === "confirm" ? "Confirm Assignment" : "Assign Training"}</DialogTitle>
+                  <DialogDescription>
+                    {assignStep === "confirm"
+                      ? "Review your selection before assigning."
+                      : "Select who to assign training to and what content to assign."}
+                  </DialogDescription>
                 </DialogHeader>
-                <Tabs value={assignMode} onValueChange={(v) => setAssignMode(v as "module" | "track")} className="w-full">
-                  <TabsList className="w-full">
-                    <TabsTrigger value="module" className="flex-1" data-testid="tab-assign-module">Single Module</TabsTrigger>
-                    <TabsTrigger value="track" className="flex-1" data-testid="tab-assign-track">Entire Track</TabsTrigger>
-                  </TabsList>
-                  <TabsContent value="module">
-                    <Form {...form}>
-                      <form onSubmit={form.handleSubmit((v) => assignMutation.mutate(v))} className="space-y-4">
-                        <FormField control={form.control} name="moduleTemplateId" render={({ field }) => (
-                          <FormItem>
-                            <FormLabel>Training Module</FormLabel>
-                            <Select onValueChange={field.onChange} value={field.value}>
-                              <FormControl><SelectTrigger data-testid="select-assign-module"><SelectValue placeholder="Select module" /></SelectTrigger></FormControl>
-                              <SelectContent>
-                                {modules?.map((m) => (
-                                  <SelectItem key={m.id} value={m.id}>{m.moduleTrack || m.track}: {m.title}</SelectItem>
-                                ))}
-                              </SelectContent>
-                            </Select>
-                            <FormMessage />
-                          </FormItem>
-                        )} />
-                        <FormField control={form.control} name="userIds" render={() => (
-                          <FormItem>
-                            <FormLabel>Staff Members</FormLabel>
-                            <div className="max-h-40 space-y-2 overflow-y-auto rounded-md border p-3">
-                              {staff?.filter((s) => s.isActive).map((s) => (
-                                <FormField
-                                  key={s.id}
-                                  control={form.control}
-                                  name="userIds"
-                                  render={({ field }) => (
-                                    <div className="flex items-center gap-2">
-                                      <Checkbox
-                                        checked={field.value?.includes(s.id)}
-                                        onCheckedChange={(checked) => {
-                                          const current = field.value || [];
-                                          field.onChange(
-                                            checked
-                                              ? [...current, s.id]
-                                              : current.filter((id: string) => id !== s.id)
-                                          );
-                                        }}
-                                        data-testid={`checkbox-staff-${s.id}`}
-                                      />
-                                      <span className="text-sm">{s.name} ({s.jobFunction})</span>
-                                    </div>
-                                  )}
-                                />
-                              ))}
-                            </div>
-                            <FormMessage />
-                          </FormItem>
-                        )} />
-                        <FormField control={form.control} name="dueDate" render={({ field }) => (
-                          <FormItem>
-                            <FormLabel>Due Date (optional)</FormLabel>
-                            <FormControl>
-                              <Input type="date" {...field} data-testid="input-due-date" />
-                            </FormControl>
-                            <FormMessage />
-                          </FormItem>
-                        )} />
-                        <Button type="submit" className="w-full" disabled={assignMutation.isPending} data-testid="button-submit-assign">
-                          {assignMutation.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                          Assign Module
+
+                {assignStep === "select" ? (
+                  <div className="space-y-4">
+                    <div>
+                      <p className="text-sm font-medium mb-2">Assign To</p>
+                      <div className="flex gap-2 flex-wrap">
+                        <Button
+                          variant={assignTarget === "office" ? "default" : "outline"}
+                          size="sm"
+                          onClick={() => { setAssignTarget("office"); setAssignSelectedUserIds([]); setAssignJobFunction(""); }}
+                          data-testid="button-target-entire-office"
+                        >
+                          <Users className="h-4 w-4 mr-1" />
+                          Entire Office
                         </Button>
-                      </form>
-                    </Form>
-                  </TabsContent>
-                  <TabsContent value="track">
-                    <Form {...trackForm}>
-                      <form onSubmit={trackForm.handleSubmit((v) => assignTrackMutation.mutate(v))} className="space-y-4">
-                        <FormField control={trackForm.control} name="track" render={({ field }) => (
-                          <FormItem>
-                            <FormLabel>Training Track</FormLabel>
-                            <Select onValueChange={field.onChange} value={field.value}>
-                              <FormControl><SelectTrigger data-testid="select-assign-track"><SelectValue placeholder="Select track" /></SelectTrigger></FormControl>
-                              <SelectContent>
-                                {availableTracks.map((t) => (
-                                  <SelectItem key={t} value={t}>{t} ({getModulesForTrack(modules, t).length} modules)</SelectItem>
-                                ))}
-                              </SelectContent>
-                            </Select>
-                            <FormMessage />
-                          </FormItem>
-                        )} />
-                        <FormField control={trackForm.control} name="userIds" render={() => (
-                          <FormItem>
-                            <FormLabel>Staff Members</FormLabel>
-                            <div className="max-h-40 space-y-2 overflow-y-auto rounded-md border p-3">
-                              {staff?.filter((s) => s.isActive).map((s) => (
-                                <FormField
-                                  key={s.id}
-                                  control={trackForm.control}
-                                  name="userIds"
-                                  render={({ field }) => (
-                                    <div className="flex items-center gap-2">
-                                      <Checkbox
-                                        checked={field.value?.includes(s.id)}
-                                        onCheckedChange={(checked) => {
-                                          const current = field.value || [];
-                                          field.onChange(
-                                            checked
-                                              ? [...current, s.id]
-                                              : current.filter((id: string) => id !== s.id)
-                                          );
-                                        }}
-                                        data-testid={`checkbox-track-staff-${s.id}`}
-                                      />
-                                      <span className="text-sm">{s.name} ({s.jobFunction})</span>
-                                    </div>
-                                  )}
-                                />
-                              ))}
-                            </div>
-                            <FormMessage />
-                          </FormItem>
-                        )} />
-                        <FormField control={trackForm.control} name="dueDate" render={({ field }) => (
-                          <FormItem>
-                            <FormLabel>Due Date (optional)</FormLabel>
-                            <FormControl>
-                              <Input type="date" {...field} data-testid="input-track-due-date" />
-                            </FormControl>
-                            <FormMessage />
-                          </FormItem>
-                        )} />
-                        <Button type="submit" className="w-full" disabled={assignTrackMutation.isPending} data-testid="button-submit-track-assign">
-                          {assignTrackMutation.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                          Assign All in Track
+                        <Button
+                          variant={assignTarget === "role" ? "default" : "outline"}
+                          size="sm"
+                          onClick={() => { setAssignTarget("role"); setAssignSelectedUserIds([]); }}
+                          data-testid="button-target-by-role"
+                        >
+                          By Job Role
                         </Button>
-                      </form>
-                    </Form>
-                  </TabsContent>
-                </Tabs>
+                        <Button
+                          variant={assignTarget === "users" ? "default" : "outline"}
+                          size="sm"
+                          onClick={() => { setAssignTarget("users"); setAssignJobFunction(""); }}
+                          data-testid="button-target-individual"
+                        >
+                          Individual
+                        </Button>
+                      </div>
+                    </div>
+
+                    {assignTarget === "office" && (
+                      <div className="rounded-md border p-3">
+                        <p className="text-sm text-muted-foreground" data-testid="text-entire-office-info">
+                          All active staff members ({staff?.filter(s => s.isActive).length || 0}) will be assigned.
+                        </p>
+                      </div>
+                    )}
+
+                    {assignTarget === "role" && (
+                      <div className="space-y-2">
+                        <label className="text-sm font-medium">Job Role</label>
+                        <Select value={assignJobFunction} onValueChange={setAssignJobFunction}>
+                          <SelectTrigger data-testid="select-assign-job-role">
+                            <SelectValue placeholder="Select job role" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {allJobFunctions.map((job) => (
+                              <SelectItem key={job} value={job}>
+                                {job} ({jobRoleCounts[job] || 0} active)
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </div>
+                    )}
+
+                    {assignTarget === "users" && (
+                      <div className="space-y-2">
+                        <label className="text-sm font-medium">Staff Members</label>
+                        <div className="max-h-40 space-y-2 overflow-y-auto rounded-md border p-3">
+                          {staff?.filter((s) => s.isActive).map((s) => (
+                            <label
+                              key={s.id}
+                              className="flex items-center gap-2 rounded-md px-2 py-1 cursor-pointer hover-elevate"
+                              data-testid={`staff-option-${s.id}`}
+                            >
+                              <Checkbox
+                                checked={assignSelectedUserIds.includes(s.id)}
+                                onCheckedChange={(checked) => {
+                                  if (checked) {
+                                    setAssignSelectedUserIds([...assignSelectedUserIds, s.id]);
+                                  } else {
+                                    setAssignSelectedUserIds(assignSelectedUserIds.filter((uid) => uid !== s.id));
+                                  }
+                                }}
+                              />
+                              <span className="text-sm">{s.name}</span>
+                              <span className="text-xs text-muted-foreground ml-auto">{s.jobFunction}</span>
+                            </label>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    <div>
+                      <p className="text-sm font-medium mb-2">Content Type</p>
+                      <div className="flex gap-2">
+                        <Button
+                          variant={assignContentType === "module" ? "default" : "outline"}
+                          size="sm"
+                          onClick={() => setAssignContentType("module")}
+                          data-testid="button-content-module"
+                        >
+                          Single Module
+                        </Button>
+                        <Button
+                          variant={assignContentType === "track" ? "default" : "outline"}
+                          size="sm"
+                          onClick={() => setAssignContentType("track")}
+                          data-testid="button-content-track"
+                        >
+                          Entire Track
+                        </Button>
+                      </div>
+                    </div>
+
+                    {assignContentType === "module" ? (
+                      <div className="space-y-2">
+                        <label className="text-sm font-medium">Training Module</label>
+                        <Select value={assignModuleId} onValueChange={setAssignModuleId}>
+                          <SelectTrigger data-testid="select-assign-module">
+                            <SelectValue placeholder="Select module" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {modules?.map((m) => (
+                              <SelectItem key={m.id} value={m.id}>{m.moduleTrack || m.track}: {m.title}</SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </div>
+                    ) : (
+                      <div className="space-y-2">
+                        <label className="text-sm font-medium">Training Track</label>
+                        <Select value={assignTrack} onValueChange={setAssignTrack}>
+                          <SelectTrigger data-testid="select-assign-track">
+                            <SelectValue placeholder="Select track" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {availableTracks.map((t) => (
+                              <SelectItem key={t} value={t}>{t} ({getModulesForTrack(modules, t).length} modules)</SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </div>
+                    )}
+
+                    <div className="space-y-2">
+                      <label className="text-sm font-medium">Due Date (optional)</label>
+                      <Input
+                        type="date"
+                        value={assignDueDate}
+                        onChange={(e) => setAssignDueDate(e.target.value)}
+                        data-testid="input-assign-due-date"
+                      />
+                    </div>
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    <div className="rounded-md border p-3 space-y-2">
+                      {getTrainingAssignSummary().map((line, i) => (
+                        <div key={i} className="flex items-center justify-between gap-2 flex-wrap">
+                          <span className="text-sm font-medium">{line.split(": ")[0]}</span>
+                          <span className="text-sm" data-testid={`text-confirm-line-${i}`}>{line.includes(": ") ? line.split(": ").slice(1).join(": ") : line}</span>
+                        </div>
+                      ))}
+                      {assignDueDate && (
+                        <div className="flex items-center justify-between gap-2 flex-wrap">
+                          <span className="text-sm font-medium">Due Date</span>
+                          <span className="text-sm" data-testid="text-confirm-due-date">{new Date(assignDueDate).toLocaleDateString()}</span>
+                        </div>
+                      )}
+                    </div>
+                    <p className="text-xs text-muted-foreground">
+                      Staff who already have this assignment will be skipped.
+                    </p>
+                  </div>
+                )}
+
+                <div className="flex justify-end gap-2 pt-2">
+                  {assignStep === "confirm" ? (
+                    <>
+                      <Button variant="outline" onClick={() => setAssignStep("select")} data-testid="button-back-assign">
+                        Back
+                      </Button>
+                      <Button
+                        onClick={() => unifiedAssignMutation.mutate()}
+                        disabled={unifiedAssignMutation.isPending}
+                        data-testid="button-submit-assign"
+                      >
+                        {unifiedAssignMutation.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                        <Send className="h-4 w-4 mr-2" />
+                        Confirm & Assign
+                      </Button>
+                    </>
+                  ) : (
+                    <>
+                      <Button variant="outline" onClick={() => setAssignOpen(false)} data-testid="button-cancel-assign">
+                        Cancel
+                      </Button>
+                      <Button
+                        onClick={() => setAssignStep("confirm")}
+                        disabled={!canProceedTrainingAssign()}
+                        data-testid="button-next-assign"
+                      >
+                        Review
+                      </Button>
+                    </>
+                  )}
+                </div>
               </DialogContent>
             </Dialog>
           </div>

@@ -48,8 +48,7 @@ const mainNav = [
 ];
 
 const complianceNav = [
-  { title: "Compliance Tasks", url: "/app/tasks", icon: ClipboardCheck, testId: "link-tasks" },
-  { title: "Compliance Docs", url: "/app/docs", icon: FileText, testId: "link-docs" },
+  { title: "Compliance Tracker", url: "/app/compliance", icon: ClipboardCheck, testId: "link-compliance-tracker" },
   { title: "Training Tracker", url: "/app/tracker", icon: ClipboardList, testId: "link-tracker" },
   { title: "Module Builder", url: "/app/builder", icon: Wrench, testId: "link-builder" },
   { title: "Records", url: "/app/records", icon: FileText, testId: "link-records" },

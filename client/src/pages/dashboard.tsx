@@ -20,6 +20,8 @@ import {
   ClipboardList,
   FileWarning,
   Info,
+  FileText,
+  FileCheck,
 } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 
@@ -30,6 +32,7 @@ interface TopIssue {
   count: number;
   ctaLabel: string;
   href: string;
+  tooltipSteps?: string[];
 }
 
 interface RiskFactor {
@@ -73,6 +76,18 @@ interface AdminDashboard {
   topIssues: TopIssue[];
   riskFactors: RiskFactor[];
   recentActivity: { type: string; description: string; date: string }[];
+  policiesCoveragePercent: number;
+  policiesRequiredTotal: number;
+  policiesSatisfiedCount: number;
+  policiesMissingCount: number;
+  policyAckCoveragePercent: number;
+  policyAcksRequired: number;
+  policyAcksCompleted: number;
+  policyAcksOverdue: number;
+  publishedOfficePoliciesCount: number;
+  missingPolicies: { key: string; title: string; framework: string; description: string; remediationSteps: string[] }[];
+  riskWeights: { TRAINING: number; TASKS: number; POLICIES_PRESENT: number; ACK_COVERAGE: number };
+  riskComponents: { trainingRisk: number; taskRisk: number; policiesPresentRisk: number; ackCoverageRisk: number };
 }
 
 interface StaffDashboard {
@@ -295,6 +310,51 @@ function AdminDashboardView({ data, userName }: { data: AdminDashboard; userName
                 </TooltipContent>
               </Tooltip>
             </div>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <div className="space-y-1 cursor-help" data-testid="tooltip-policies-coverage">
+                    <div className="flex items-center justify-between gap-1 flex-wrap">
+                      <span className="text-sm flex items-center gap-1"><FileText className="h-3.5 w-3.5 text-muted-foreground" /> Required Policies <Info className="h-3.5 w-3.5 text-muted-foreground" /></span>
+                      <span className="text-sm font-semibold" data-testid="text-policies-coverage">{data.policiesSatisfiedCount}/{data.policiesRequiredTotal}</span>
+                    </div>
+                    <Progress value={data.policiesCoveragePercent} className={`h-2 ${coverageBarColor(data.policiesCoveragePercent)}`} />
+                  </div>
+                </TooltipTrigger>
+                <TooltipContent side="bottom" className="max-w-xs">
+                  {data.policiesMissingCount === 0 ? (
+                    <p>All {data.policiesRequiredTotal} required HIPAA/OSHA policies are published.</p>
+                  ) : (
+                    <div className="space-y-1">
+                      <p>{data.policiesMissingCount} of {data.policiesRequiredTotal} minimum required policies are missing or unpublished.</p>
+                      {data.missingPolicies.slice(0, 4).map((p, i) => (
+                        <p key={i} className="text-xs">- {p.title} ({p.framework})</p>
+                      ))}
+                      {data.missingPolicies.length > 4 && <p className="text-xs">...and {data.missingPolicies.length - 4} more</p>}
+                    </div>
+                  )}
+                </TooltipContent>
+              </Tooltip>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <div className="space-y-1 cursor-help" data-testid="tooltip-policy-acks">
+                    <div className="flex items-center justify-between gap-1 flex-wrap">
+                      <span className="text-sm flex items-center gap-1"><FileCheck className="h-3.5 w-3.5 text-muted-foreground" /> Policy Acknowledgments <Info className="h-3.5 w-3.5 text-muted-foreground" /></span>
+                      <span className="text-sm font-semibold" data-testid="text-policy-acks">{data.policyAckCoveragePercent}%</span>
+                    </div>
+                    <Progress value={data.policyAckCoveragePercent} className={`h-2 ${coverageBarColor(data.policyAckCoveragePercent)}`} />
+                  </div>
+                </TooltipTrigger>
+                <TooltipContent side="bottom" className="max-w-xs">
+                  <p>{data.policyAcksRequired === 0
+                    ? "No policy acknowledgments assigned yet. Publish policies and assign staff to acknowledge them."
+                    : data.policyAckCoveragePercent === 100
+                    ? "All policy acknowledgments are complete."
+                    : `${data.policyAcksCompleted} of ${data.policyAcksRequired} acknowledgments completed.${data.policyAcksOverdue > 0 ? ` ${data.policyAcksOverdue} overdue.` : ""}`
+                  }</p>
+                </TooltipContent>
+              </Tooltip>
+            </div>
           </CardContent>
         </Card>
       </div>
@@ -311,12 +371,28 @@ function AdminDashboardView({ data, userName }: { data: AdminDashboard; userName
                 <CardContent className="p-5 space-y-4">
                   <div className="flex items-start justify-between gap-2 flex-wrap">
                     {severityBadge(issue.severity)}
-                    <span className="text-xs text-muted-foreground">{issue.count} item{issue.count > 1 ? "s" : ""}</span>
+                    <span className="text-xs text-muted-foreground">{issue.count > 0 ? `${issue.count} item${issue.count > 1 ? "s" : ""}` : ""}</span>
                   </div>
                   <div>
                     <p className="font-medium text-sm leading-snug">{issue.title}</p>
                     <p className="text-xs text-muted-foreground mt-1.5 leading-relaxed">{issue.description}</p>
                   </div>
+                  {issue.tooltipSteps && issue.tooltipSteps.length > 0 && (
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <button className="text-xs text-muted-foreground flex items-center gap-1 hover-elevate rounded-md px-1.5 py-0.5" data-testid={`button-how-to-fix-${i}`}>
+                          <Info className="h-3 w-3" /> How to fix
+                        </button>
+                      </TooltipTrigger>
+                      <TooltipContent side="bottom" className="max-w-xs">
+                        <ol className="space-y-0.5 text-xs list-decimal list-inside">
+                          {issue.tooltipSteps.map((step, si) => (
+                            <li key={si}>{step}</li>
+                          ))}
+                        </ol>
+                      </TooltipContent>
+                    </Tooltip>
+                  )}
                   <Link href={issue.href}>
                     <Button size="sm" className="w-full mt-1" data-testid={`button-resolve-${i}`}>
                       {issue.ctaLabel}

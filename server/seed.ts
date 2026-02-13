@@ -904,10 +904,11 @@ async function seedPolicyTemplates() {
 
   console.log("Seeding policy templates...");
 
-  const templates: { title: string; category: string; description: string; body: string }[] = [
+  const templates: { title: string; category: string; description: string; body: string; requirementKey?: string }[] = [
     {
       title: "HIPAA Privacy Policy",
       category: "HIPAA_PRIVACY",
+      requirementKey: "HIPAA_PRIVACY",
       description: "Professional privacy policy template for dental practices covering PHI use, disclosure, and patient rights.",
       body: `## HIPAA Privacy Policy
 
@@ -949,6 +950,7 @@ The Privacy Officer of {{practice_name}} is responsible for the development, imp
     {
       title: "HIPAA Security Policy",
       category: "HIPAA_SECURITY",
+      requirementKey: "HIPAA_SECURITY",
       description: "Security safeguards for protecting electronic Protected Health Information (ePHI) in dental practices.",
       body: `## HIPAA Security Policy
 
@@ -988,6 +990,7 @@ All security policies, procedures, risk assessments, and incident reports are re
     {
       title: "Incident Response Procedure",
       category: "INCIDENT_RESPONSE",
+      requirementKey: "INCIDENT_RESPONSE",
       description: "Step-by-step procedures for handling data breaches and security incidents in dental practices.",
       body: `## Incident Response Procedure
 
@@ -1030,6 +1033,7 @@ Within 30 days of resolution, {{practice_name}} conducts a post-incident review 
     {
       title: "Workforce Sanctions Policy",
       category: "SANCTIONS",
+      requirementKey: "SANCTIONS",
       description: "Disciplinary policy for HIPAA violations and non-compliance by workforce members.",
       body: `## Workforce Sanctions Policy
 
@@ -1069,6 +1073,7 @@ Following any sanction, the workforce member must complete targeted retraining o
     {
       title: "Acceptable Use Policy",
       category: "AUP",
+      requirementKey: "AUP",
       description: "Technology and information systems usage policy for dental practice workforce members.",
       body: `## Acceptable Use Policy
 
@@ -1117,6 +1122,7 @@ Violations of this policy may result in disciplinary action up to and including 
     {
       title: "OSHA Exposure Control Plan",
       category: "OSHA_EXPOSURE_CONTROL",
+      requirementKey: "OSHA_EXPOSURE_CONTROL",
       description: "Bloodborne pathogen exposure control plan for dental practices per OSHA standards.",
       body: `## OSHA Exposure Control Plan
 
@@ -1160,6 +1166,7 @@ Exposure incident reports, training records, and medical records are maintained 
     {
       title: "Hazard Communication Program",
       category: "OSHA_HAZCOM",
+      requirementKey: "OSHA_HAZCOM",
       description: "Chemical hazard communication program (GHS-aligned) for dental practices.",
       body: `## Hazard Communication Program
 
@@ -1198,6 +1205,7 @@ Outside contractors working at {{practice_name}} are informed of hazardous chemi
     {
       title: "PPE & Infection Control",
       category: "OSHA_INFECTION_CONTROL",
+      requirementKey: "OSHA_INFECTION_CONTROL",
       description: "Personal protective equipment and infection prevention and control procedures for dental practices.",
       body: `## PPE & Infection Control Policy
 
@@ -1249,6 +1257,7 @@ All workforce members of {{practice_name}} receive infection control training at
       title: t.title,
       category: t.category,
       description: t.description,
+      requirementKey: t.requirementKey || null,
       status: "ACTIVE",
     });
     await storage.createPolicyTemplateVersion({

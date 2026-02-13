@@ -178,10 +178,11 @@ export default function ComplianceDocDetailPage() {
   const [showAssignDialog, setShowAssignDialog] = useState(false);
   const [selectedVersionId, setSelectedVersionId] = useState<string | null>(null);
   const [previewMode, setPreviewMode] = useState(false);
-  const [assignMode, setAssignMode] = useState<"users" | "role">("users");
+  const [assignMode, setAssignMode] = useState<"office" | "roles" | "users">("office");
   const [selectedUserIds, setSelectedUserIds] = useState<string[]>([]);
-  const [selectedRole, setSelectedRole] = useState("");
+  const [selectedRoles, setSelectedRoles] = useState<string[]>([]);
   const [assignDueDate, setAssignDueDate] = useState("");
+  const [assignStep, setAssignStep] = useState<"select" | "confirm">("select");
   const [uploadFile, setUploadFile] = useState<File | null>(null);
 
   const isAdmin =
@@ -297,26 +298,50 @@ export default function ComplianceDocDetailPage() {
     mutationFn: async () => {
       if (!assignmentsVersionId) throw new Error("No published version to assign");
       const body: any = {};
-      if (assignMode === "users") {
-        body.userIds = selectedUserIds;
+      if (assignMode === "office") {
+        body.entireOffice = true;
+      } else if (assignMode === "roles") {
+        body.roles = selectedRoles;
       } else {
-        body.role = selectedRole;
+        body.userIds = selectedUserIds;
       }
       if (assignDueDate) body.dueAt = assignDueDate;
       await apiRequest("POST", `/api/compliance-doc-versions/${assignmentsVersionId}/assign`, body);
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/compliance-doc-versions", assignmentsVersionId, "assignments"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/dashboard"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/compliance-docs"] });
       toast({ title: "Acknowledgment assigned" });
       setShowAssignDialog(false);
       setSelectedUserIds([]);
-      setSelectedRole("");
+      setSelectedRoles([]);
       setAssignDueDate("");
+      setAssignStep("select");
     },
     onError: (err: any) => {
       toast({ title: "Error", description: err.message, variant: "destructive" });
     },
   });
+
+  const ROLE_OPTIONS = [
+    { value: "OWNER", label: "Owner" },
+    { value: "OFFICE_ADMIN", label: "Office Admin" },
+    { value: "COMPLIANCE_OFFICER", label: "Compliance Officer" },
+    { value: "STAFF", label: "Staff" },
+  ];
+
+  function getAssignmentSummary() {
+    if (assignMode === "office") return "Entire Office (all active staff)";
+    if (assignMode === "roles") return `Roles: ${selectedRoles.map(r => ROLE_OPTIONS.find(o => o.value === r)?.label || r).join(", ")}`;
+    return `${selectedUserIds.length} individual user${selectedUserIds.length !== 1 ? "s" : ""}`;
+  }
+
+  function canProceedToConfirm() {
+    if (assignMode === "office") return true;
+    if (assignMode === "roles") return selectedRoles.length > 0;
+    return selectedUserIds.length > 0;
+  }
 
   function openEditDialog() {
     if (doc) {
@@ -843,99 +868,172 @@ export default function ComplianceDocDetailPage() {
         </DialogContent>
       </Dialog>
 
-      <Dialog open={showAssignDialog} onOpenChange={setShowAssignDialog}>
-        <DialogContent data-testid="dialog-assign">
+      <Dialog open={showAssignDialog} onOpenChange={(open) => { setShowAssignDialog(open); if (!open) { setAssignStep("select"); setAssignMode("office"); setSelectedUserIds([]); setSelectedRoles([]); setAssignDueDate(""); } }}>
+        <DialogContent data-testid="dialog-assign" className="max-w-md">
           <DialogHeader>
-            <DialogTitle>Assign Acknowledgment</DialogTitle>
+            <DialogTitle>{assignStep === "confirm" ? "Confirm Assignment" : "Assign Acknowledgment"}</DialogTitle>
             <DialogDescription>
-              Assign staff to acknowledge the latest published version of this document.
+              {assignStep === "confirm"
+                ? "Review your selection before assigning."
+                : "Assign staff to acknowledge the latest published version of this document."}
             </DialogDescription>
           </DialogHeader>
-          <div className="space-y-4">
-            <div className="flex gap-2">
-              <Button
-                variant={assignMode === "users" ? "default" : "outline"}
-                size="sm"
-                onClick={() => setAssignMode("users")}
-                data-testid="button-assign-by-users"
-              >
-                <Users className="h-4 w-4 mr-1" />
-                By Users
-              </Button>
-              <Button
-                variant={assignMode === "role" ? "default" : "outline"}
-                size="sm"
-                onClick={() => setAssignMode("role")}
-                data-testid="button-assign-by-role"
-              >
-                By Role
-              </Button>
-            </div>
 
-            {assignMode === "users" ? (
-              <div className="space-y-2 max-h-48 overflow-y-auto">
-                {staffList?.map((staff) => (
-                  <label
-                    key={staff.id}
-                    className="flex items-center gap-2 rounded-md px-3 py-2 cursor-pointer hover-elevate"
-                    data-testid={`staff-option-${staff.id}`}
-                  >
-                    <Checkbox
-                      checked={selectedUserIds.includes(staff.id)}
-                      onCheckedChange={(checked) => {
-                        if (checked) {
-                          setSelectedUserIds([...selectedUserIds, staff.id]);
-                        } else {
-                          setSelectedUserIds(selectedUserIds.filter((uid) => uid !== staff.id));
-                        }
-                      }}
-                    />
-                    <span className="text-sm">{staff.name}</span>
-                    <span className="text-xs text-muted-foreground ml-auto">{staff.role}</span>
-                  </label>
-                ))}
+          {assignStep === "select" ? (
+            <div className="space-y-4">
+              <div className="flex gap-2 flex-wrap">
+                <Button
+                  variant={assignMode === "office" ? "default" : "outline"}
+                  size="sm"
+                  onClick={() => { setAssignMode("office"); setSelectedRoles([]); setSelectedUserIds([]); }}
+                  data-testid="button-assign-entire-office"
+                >
+                  <Users className="h-4 w-4 mr-1" />
+                  Entire Office
+                </Button>
+                <Button
+                  variant={assignMode === "roles" ? "default" : "outline"}
+                  size="sm"
+                  onClick={() => { setAssignMode("roles"); setSelectedUserIds([]); }}
+                  data-testid="button-assign-by-roles"
+                >
+                  By Role
+                </Button>
+                <Button
+                  variant={assignMode === "users" ? "default" : "outline"}
+                  size="sm"
+                  onClick={() => { setAssignMode("users"); setSelectedRoles([]); }}
+                  data-testid="button-assign-by-users"
+                >
+                  Individual
+                </Button>
               </div>
-            ) : (
-              <Select value={selectedRole} onValueChange={setSelectedRole}>
-                <SelectTrigger data-testid="select-assign-role">
-                  <SelectValue placeholder="Select role" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="OWNER">Owner</SelectItem>
-                  <SelectItem value="OFFICE_ADMIN">Office Admin</SelectItem>
-                  <SelectItem value="COMPLIANCE_OFFICER">Compliance Officer</SelectItem>
-                  <SelectItem value="STAFF">Staff</SelectItem>
-                </SelectContent>
-              </Select>
-            )}
 
-            <div>
-              <label className="text-sm font-medium">Due Date (optional)</label>
-              <Input
-                type="date"
-                value={assignDueDate}
-                onChange={(e) => setAssignDueDate(e.target.value)}
-                className="mt-1"
-                data-testid="input-assign-due-date"
-              />
+              {assignMode === "office" && (
+                <div className="rounded-md border p-3">
+                  <p className="text-sm text-muted-foreground" data-testid="text-entire-office-info">
+                    All active staff members ({staffList?.length || 0}) will be assigned to acknowledge this policy.
+                  </p>
+                </div>
+              )}
+
+              {assignMode === "roles" && (
+                <div className="space-y-2">
+                  <p className="text-sm font-medium">Select roles</p>
+                  {ROLE_OPTIONS.map((roleOpt) => (
+                    <label
+                      key={roleOpt.value}
+                      className="flex items-center gap-2 rounded-md px-3 py-2 cursor-pointer hover-elevate"
+                      data-testid={`role-option-${roleOpt.value}`}
+                    >
+                      <Checkbox
+                        checked={selectedRoles.includes(roleOpt.value)}
+                        onCheckedChange={(checked) => {
+                          if (checked) {
+                            setSelectedRoles([...selectedRoles, roleOpt.value]);
+                          } else {
+                            setSelectedRoles(selectedRoles.filter((r) => r !== roleOpt.value));
+                          }
+                        }}
+                      />
+                      <span className="text-sm">{roleOpt.label}</span>
+                      <span className="text-xs text-muted-foreground ml-auto">
+                        {staffList?.filter((s) => s.role === roleOpt.value).length || 0} staff
+                      </span>
+                    </label>
+                  ))}
+                </div>
+              )}
+
+              {assignMode === "users" && (
+                <div className="space-y-2 max-h-48 overflow-y-auto">
+                  {staffList?.map((staff) => (
+                    <label
+                      key={staff.id}
+                      className="flex items-center gap-2 rounded-md px-3 py-2 cursor-pointer hover-elevate"
+                      data-testid={`staff-option-${staff.id}`}
+                    >
+                      <Checkbox
+                        checked={selectedUserIds.includes(staff.id)}
+                        onCheckedChange={(checked) => {
+                          if (checked) {
+                            setSelectedUserIds([...selectedUserIds, staff.id]);
+                          } else {
+                            setSelectedUserIds(selectedUserIds.filter((uid) => uid !== staff.id));
+                          }
+                        }}
+                      />
+                      <span className="text-sm">{staff.name}</span>
+                      <span className="text-xs text-muted-foreground ml-auto">{staff.role?.replace("_", " ")}</span>
+                    </label>
+                  ))}
+                </div>
+              )}
+
+              <div>
+                <label className="text-sm font-medium">Due Date (optional)</label>
+                <Input
+                  type="date"
+                  value={assignDueDate}
+                  onChange={(e) => setAssignDueDate(e.target.value)}
+                  className="mt-1"
+                  data-testid="input-assign-due-date"
+                />
+              </div>
             </div>
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setShowAssignDialog(false)} data-testid="button-cancel-assign">
-              Cancel
-            </Button>
-            <Button
-              onClick={() => assignMutation.mutate()}
-              disabled={
-                assignMutation.isPending ||
-                (assignMode === "users" && selectedUserIds.length === 0) ||
-                (assignMode === "role" && !selectedRole)
-              }
-              data-testid="button-submit-assign"
-            >
-              <Send className="h-4 w-4 mr-2" />
-              Assign
-            </Button>
+          ) : (
+            <div className="space-y-3">
+              <div className="rounded-md border p-3 space-y-2">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <span className="text-sm font-medium">Target</span>
+                  <span className="text-sm" data-testid="text-confirm-target">{getAssignmentSummary()}</span>
+                </div>
+                {assignDueDate && (
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <span className="text-sm font-medium">Due Date</span>
+                    <span className="text-sm" data-testid="text-confirm-due-date">{new Date(assignDueDate).toLocaleDateString()}</span>
+                  </div>
+                )}
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <span className="text-sm font-medium">Document</span>
+                  <span className="text-sm truncate max-w-[200px]" data-testid="text-confirm-doc">{doc?.title}</span>
+                </div>
+              </div>
+              <p className="text-xs text-muted-foreground">
+                Staff who have already been assigned will be skipped.
+              </p>
+            </div>
+          )}
+
+          <DialogFooter className="gap-2">
+            {assignStep === "confirm" ? (
+              <>
+                <Button variant="outline" onClick={() => setAssignStep("select")} data-testid="button-back-assign">
+                  Back
+                </Button>
+                <Button
+                  onClick={() => assignMutation.mutate()}
+                  disabled={assignMutation.isPending}
+                  data-testid="button-submit-assign"
+                >
+                  <Send className="h-4 w-4 mr-2" />
+                  Confirm & Assign
+                </Button>
+              </>
+            ) : (
+              <>
+                <Button variant="outline" onClick={() => setShowAssignDialog(false)} data-testid="button-cancel-assign">
+                  Cancel
+                </Button>
+                <Button
+                  onClick={() => setAssignStep("confirm")}
+                  disabled={!canProceedToConfirm()}
+                  data-testid="button-next-assign"
+                >
+                  Review
+                </Button>
+              </>
+            )}
           </DialogFooter>
         </DialogContent>
       </Dialog>

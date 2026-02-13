@@ -44,6 +44,7 @@ import ForceChangePasswordPage from "@/pages/force-change-password";
 import VerifyEmailPage from "@/pages/verify-email";
 import ComplianceDocsPage from "@/pages/compliance-docs";
 import ComplianceDocDetailPage from "@/pages/compliance-doc-detail";
+import ComplianceTrackerPage from "@/pages/compliance-tracker";
 import MyDocsPage from "@/pages/my-docs";
 import NotFound from "@/pages/not-found";
 
@@ -143,6 +144,7 @@ function Router() {
       <Route path="/app/tracker">{() => <ProtectedRoute component={TrainingTrackerPage} />}</Route>
       <Route path="/app/tasks">{() => <ProtectedRoute component={TasksPage} />}</Route>
       <Route path="/app/tasks/:id">{() => <ProtectedRoute component={TaskDetailPage} />}</Route>
+      <Route path="/app/compliance">{() => <ProtectedRoute component={ComplianceTrackerPage} />}</Route>
       <Route path="/app/docs/assigned">{() => <ProtectedRoute component={MyDocsPage} />}</Route>
       <Route path="/app/docs/:id">{() => <ProtectedRoute component={ComplianceDocDetailPage} />}</Route>
       <Route path="/app/docs">{() => <ProtectedRoute component={ComplianceDocsPage} />}</Route>

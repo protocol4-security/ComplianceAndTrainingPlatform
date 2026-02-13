@@ -15,6 +15,7 @@ import { loginSchema, signupSchema, inviteStaffSchema, assignTrainingSchema, ass
 import { z } from "zod";
 import connectPgSimple from "connect-pg-simple";
 import { pool } from "./db";
+import { MINIMUM_REQUIRED_POLICIES, RISK_SCORE_WEIGHTS, type MissingPolicyResult } from "@shared/policy-requirements";
 
 function generateOtpCode(): string {
   return crypto.randomInt(100000, 999999).toString();
@@ -2223,7 +2224,97 @@ export async function registerRoutes(
     }
     trainingRisk = Math.min(trainingRisk, 100);
 
-    const combinedRisk = Math.min(Math.round(trainingRisk * 0.6 + taskRisk * 0.4), 100);
+    let missingPolicyData: MissingPolicyResult = {
+      requiredPoliciesTotal: MINIMUM_REQUIRED_POLICIES.length,
+      requiredPoliciesSatisfiedCount: 0,
+      missingPolicies: [...MINIMUM_REQUIRED_POLICIES],
+      satisfiedPolicies: [],
+      missingHipaaCount: MINIMUM_REQUIRED_POLICIES.filter(p => p.framework === "HIPAA").length,
+      missingOshaCount: MINIMUM_REQUIRED_POLICIES.filter(p => p.framework === "OSHA").length,
+      policiesCoveragePercent: 0,
+      exposureControlMissing: true,
+    };
+
+    let publishedOfficePoliciesCount = 0;
+    let requiredPolicyAcksCount = 0;
+    let completedPolicyAcksCount = 0;
+    let overduePolicyAcksCount = 0;
+    let policyAckCoveragePercent = 0;
+
+    try {
+      const compDocs = await storage.getComplianceDocsByOrg(orgId);
+      const publishedDocs = compDocs.filter(d => d.status === "PUBLISHED");
+      publishedOfficePoliciesCount = publishedDocs.length;
+
+      const satisfiedKeys = new Set<string>();
+      const satisfiedPolicies: (typeof MINIMUM_REQUIRED_POLICIES[0] & { documentId?: string; documentTitle?: string })[] = [];
+      for (const doc of publishedDocs) {
+        if (doc.requirementKey) {
+          satisfiedKeys.add(doc.requirementKey);
+        }
+      }
+      for (const req of MINIMUM_REQUIRED_POLICIES) {
+        const matchDoc = publishedDocs.find(d => d.requirementKey === req.key);
+        if (satisfiedKeys.has(req.key) && matchDoc) {
+          satisfiedPolicies.push({ ...req, documentId: matchDoc.id, documentTitle: matchDoc.title });
+        }
+      }
+      const missingPolicies = MINIMUM_REQUIRED_POLICIES.filter(r => !satisfiedKeys.has(r.key));
+      missingPolicyData = {
+        requiredPoliciesTotal: MINIMUM_REQUIRED_POLICIES.length,
+        requiredPoliciesSatisfiedCount: satisfiedPolicies.length,
+        missingPolicies,
+        satisfiedPolicies,
+        missingHipaaCount: missingPolicies.filter(p => p.framework === "HIPAA").length,
+        missingOshaCount: missingPolicies.filter(p => p.framework === "OSHA").length,
+        policiesCoveragePercent: MINIMUM_REQUIRED_POLICIES.length > 0
+          ? Math.round((satisfiedPolicies.length / MINIMUM_REQUIRED_POLICIES.length) * 100) : 0,
+        exposureControlMissing: !satisfiedKeys.has("OSHA_EXPOSURE_CONTROL"),
+      };
+
+      const allAckAssignments = await storage.getDocAckAssignmentsByOrg(orgId);
+      const now = new Date();
+      requiredPolicyAcksCount = allAckAssignments.length;
+      completedPolicyAcksCount = allAckAssignments.filter(a => a.status === "ACKNOWLEDGED").length;
+      overduePolicyAcksCount = allAckAssignments.filter(a => {
+        if (a.status === "ACKNOWLEDGED") return false;
+        if (a.dueAt && new Date(a.dueAt) < now) return true;
+        return false;
+      }).length;
+      policyAckCoveragePercent = requiredPolicyAcksCount > 0
+        ? Math.round((completedPolicyAcksCount / requiredPolicyAcksCount) * 100) : 0;
+    } catch {}
+
+    let policiesPresentRisk = 0;
+    if (publishedOfficePoliciesCount === 0) {
+      policiesPresentRisk = 100;
+    } else {
+      const missingCount = missingPolicyData.missingPolicies.length;
+      const totalReq = missingPolicyData.requiredPoliciesTotal;
+      policiesPresentRisk = totalReq > 0 ? Math.round((missingCount / totalReq) * 100) : 0;
+      if (missingPolicyData.exposureControlMissing) {
+        policiesPresentRisk = Math.min(100, policiesPresentRisk + 20);
+      }
+    }
+
+    let ackCoverageRisk = 0;
+    if (publishedOfficePoliciesCount === 0) {
+      ackCoverageRisk = 50;
+    } else if (requiredPolicyAcksCount === 0) {
+      ackCoverageRisk = 60;
+    } else {
+      ackCoverageRisk = Math.max(0, 100 - policyAckCoveragePercent);
+      if (overduePolicyAcksCount > 0) {
+        ackCoverageRisk = Math.min(100, ackCoverageRisk + Math.min(overduePolicyAcksCount * 3, 15));
+      }
+    }
+
+    const combinedRisk = Math.min(Math.round(
+      trainingRisk * RISK_SCORE_WEIGHTS.TRAINING +
+      taskRisk * RISK_SCORE_WEIGHTS.TASKS +
+      policiesPresentRisk * RISK_SCORE_WEIGHTS.POLICIES_PRESENT +
+      ackCoverageRisk * RISK_SCORE_WEIGHTS.ACK_COVERAGE
+    ), 100);
     const auditReadinessPercent = Math.max(0, 100 - combinedRisk);
 
     let auditExposureLevel: "LOW" | "MODERATE" | "HIGH" | "CRITICAL" = "LOW";
@@ -2232,7 +2323,7 @@ export async function registerRoutes(
     else if (auditReadinessPercent >= 40) auditExposureLevel = "HIGH";
     else auditExposureLevel = "CRITICAL";
 
-    type TopIssue = { severity: "CRITICAL" | "HIGH" | "MEDIUM"; title: string; description: string; count: number; ctaLabel: string; href: string };
+    type TopIssue = { severity: "CRITICAL" | "HIGH" | "MEDIUM"; title: string; description: string; count: number; ctaLabel: string; href: string; tooltipSteps?: string[] };
     const topIssues: TopIssue[] = [];
 
     if (total === 0 && activeStaff.length > 0) {
@@ -2327,6 +2418,55 @@ export async function registerRoutes(
       });
     }
 
+    if (missingPolicyData.missingPolicies.length > 0) {
+      const missingCount = missingPolicyData.missingPolicies.length;
+      let severity: "CRITICAL" | "HIGH" | "MEDIUM" = "MEDIUM";
+      if (missingPolicyData.exposureControlMissing) severity = "CRITICAL";
+      else if (missingCount >= 3) severity = "HIGH";
+      topIssues.push({
+        severity,
+        title: "Missing Required Policies",
+        description: `${missingCount} of ${missingPolicyData.requiredPoliciesTotal} minimum HIPAA/OSHA policies are missing or not published.`,
+        count: missingCount,
+        ctaLabel: "Fix Now",
+        href: "/app/compliance?tab=policies",
+        tooltipSteps: [
+          "Go to Compliance Tracker \u2192 Policies tab",
+          "Import core templates (HIPAA Privacy, Security, Incident Response, OSHA Exposure Control, etc.)",
+          "Customize each policy for your practice",
+          "Publish the policy",
+          "Assign acknowledgements to Entire Office",
+        ],
+      });
+    }
+    if (publishedOfficePoliciesCount === 0) {
+      topIssues.push({
+        severity: missingPolicyData.missingPolicies.length >= 3 ? "CRITICAL" : "HIGH",
+        title: "No Office Policies Published",
+        description: "Policies help document expectations and support audit readiness.",
+        count: 0,
+        ctaLabel: "Fix Now",
+        href: "/app/compliance?tab=policies",
+        tooltipSteps: [
+          "Go to Compliance Tracker \u2192 Policies tab",
+          "Import core templates (HIPAA Privacy, HIPAA Security, Incident Response, Sanctions, OSHA Exposure Control)",
+          "Customize for your practice",
+          "Publish the policy",
+          "Assign acknowledgements to Entire Office",
+        ],
+      });
+    }
+    if (overduePolicyAcksCount > 0) {
+      topIssues.push({
+        severity: overduePolicyAcksCount >= 5 ? "HIGH" : "MEDIUM",
+        title: `${overduePolicyAcksCount} overdue policy acknowledgment${overduePolicyAcksCount > 1 ? "s" : ""}`,
+        description: "Staff have not acknowledged required policies by their due date.",
+        count: overduePolicyAcksCount,
+        ctaLabel: "View Policies",
+        href: "/app/compliance?tab=policies",
+      });
+    }
+
     topIssues.sort((a, b) => {
       const severityOrder = { CRITICAL: 0, HIGH: 1, MEDIUM: 2 };
       if (severityOrder[a.severity] !== severityOrder[b.severity]) {
@@ -2363,6 +2503,16 @@ export async function registerRoutes(
     if (incompleteTaskCount > 0) {
       riskFactors.push({ severity: incompleteTaskCount > 4 ? "HIGH" : "MEDIUM", title: `${incompleteTaskCount} compliance tasks incomplete this year`, count: incompleteTaskCount, ctaLabel: "Review Tasks", href: "/app/tasks" });
     }
+    if (missingPolicyData.missingPolicies.length > 0) {
+      const missingCount = missingPolicyData.missingPolicies.length;
+      let sev: "CRITICAL" | "HIGH" | "MEDIUM" = "MEDIUM";
+      if (missingPolicyData.exposureControlMissing) sev = "CRITICAL";
+      else if (missingCount >= 3) sev = "HIGH";
+      riskFactors.push({ severity: sev, title: `${missingCount} required policies missing`, count: missingCount, ctaLabel: "Fix Now", href: "/app/compliance?tab=policies" });
+    }
+    if (overduePolicyAcksCount > 0) {
+      riskFactors.push({ severity: overduePolicyAcksCount >= 5 ? "HIGH" : "MEDIUM", title: `${overduePolicyAcksCount} overdue policy acknowledgments`, count: overduePolicyAcksCount, ctaLabel: "View Policies", href: "/app/compliance?tab=policies" });
+    }
 
     riskFactors.sort((a, b) => {
       const severityOrder = { CRITICAL: 0, HIGH: 1, MEDIUM: 2 };
@@ -2397,11 +2547,28 @@ export async function registerRoutes(
       overdueAssignmentsCount: overdue.length,
       overdueTaskCount,
       incompleteComplianceTasksCount: incompleteTaskCount,
-      totalOverdueItems: totalOverdue,
+      totalOverdueItems: totalOverdue + overduePolicyAcksCount,
       completionPercentage,
-      topIssues: topIssues.slice(0, 3),
+      topIssues: topIssues.slice(0, 5),
       riskFactors,
       recentActivity,
+      policiesCoveragePercent: missingPolicyData.policiesCoveragePercent,
+      policiesRequiredTotal: missingPolicyData.requiredPoliciesTotal,
+      policiesSatisfiedCount: missingPolicyData.requiredPoliciesSatisfiedCount,
+      policiesMissingCount: missingPolicyData.missingPolicies.length,
+      policyAckCoveragePercent,
+      policyAcksRequired: requiredPolicyAcksCount,
+      policyAcksCompleted: completedPolicyAcksCount,
+      policyAcksOverdue: overduePolicyAcksCount,
+      publishedOfficePoliciesCount,
+      missingPolicies: missingPolicyData.missingPolicies,
+      riskWeights: RISK_SCORE_WEIGHTS,
+      riskComponents: {
+        trainingRisk,
+        taskRisk,
+        policiesPresentRisk,
+        ackCoverageRisk,
+      },
     });
   });
 
@@ -3753,6 +3920,7 @@ export async function registerRoutes(
         title: template.title,
         category: template.category,
         description: template.description || null,
+        requirementKey: template.requirementKey || null,
         status: "DRAFT",
         sourceTemplateId: template.id,
         sourceTemplateVersionId: latestVersion?.id || null,
@@ -3786,10 +3954,18 @@ export async function registerRoutes(
       if (!doc || doc.orgId !== req.session.orgId) {
         return res.status(404).json({ message: "Document not found" });
       }
-      const { userIds, role, dueAt } = req.body;
+      const { userIds, role, roles, dueAt, entireOffice } = req.body;
       const parsedDueAt = dueAt ? new Date(dueAt) : null;
       let targetUserIds: string[] = [];
-      if (userIds && Array.isArray(userIds)) {
+      if (entireOffice) {
+        const orgUsers = await storage.getUsersByOrg(req.session.orgId!);
+        targetUserIds = orgUsers.filter((u) => u.isActive).map((u) => u.id);
+      } else if (roles && Array.isArray(roles) && roles.length > 0) {
+        const orgUsers = await storage.getUsersByOrg(req.session.orgId!);
+        targetUserIds = orgUsers
+          .filter((u) => u.isActive && roles.includes(u.role))
+          .map((u) => u.id);
+      } else if (userIds && Array.isArray(userIds)) {
         targetUserIds = userIds;
       } else if (role) {
         const orgUsers = await storage.getUsersByOrg(req.session.orgId!);
@@ -3797,7 +3973,7 @@ export async function registerRoutes(
           .filter((u) => u.isActive && u.role === role)
           .map((u) => u.id);
       } else {
-        return res.status(400).json({ message: "userIds or role is required" });
+        return res.status(400).json({ message: "userIds, roles, role, or entireOffice is required" });
       }
       const created: any[] = [];
       for (const uid of targetUserIds) {
