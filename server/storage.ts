@@ -191,6 +191,9 @@ export interface IStorage {
   getDocAcknowledgementsByVersion(documentVersionId: string): Promise<DocAcknowledgement[]>;
   getDocAcknowledgementsByOrg(orgId: string): Promise<DocAcknowledgement[]>;
   getDocAcknowledgementByUserAndVersion(userId: string, documentVersionId: string): Promise<DocAcknowledgement | undefined>;
+
+  getAssignOnHireComplianceDocs(orgId: string): Promise<ComplianceDocument[]>;
+  getLatestPublishedVersion(documentId: string): Promise<ComplianceDocumentVersion | undefined>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -850,6 +853,26 @@ export class DatabaseStorage implements IStorage {
   async getDocAcknowledgementByUserAndVersion(userId: string, documentVersionId: string): Promise<DocAcknowledgement | undefined> {
     const [result] = await db.select().from(docAcknowledgements)
       .where(and(eq(docAcknowledgements.userId, userId), eq(docAcknowledgements.documentVersionId, documentVersionId)));
+    return result;
+  }
+
+  async getAssignOnHireComplianceDocs(orgId: string): Promise<ComplianceDocument[]> {
+    return db.select().from(complianceDocuments)
+      .where(and(
+        eq(complianceDocuments.orgId, orgId),
+        eq(complianceDocuments.status, "PUBLISHED"),
+        eq(complianceDocuments.assignOnHire, true)
+      ));
+  }
+
+  async getLatestPublishedVersion(documentId: string): Promise<ComplianceDocumentVersion | undefined> {
+    const [result] = await db.select().from(complianceDocumentVersions)
+      .where(and(
+        eq(complianceDocumentVersions.documentId, documentId),
+        eq(complianceDocumentVersions.status, "PUBLISHED")
+      ))
+      .orderBy(desc(complianceDocumentVersions.versionNumber))
+      .limit(1);
     return result;
   }
 }

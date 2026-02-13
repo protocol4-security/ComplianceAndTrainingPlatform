@@ -44,7 +44,7 @@ const mainNav = [
   { title: "Staff", url: "/app/staff", icon: Users, testId: "link-staff", adminOnly: true },
   { title: "Training", url: "/app/training", icon: BookOpen, testId: "link-training" },
   { title: "My Certificates", url: "/app/certificates", icon: Award, testId: "link-certificates" },
-  { title: "My Documents", url: "/app/docs/assigned", icon: FileText, testId: "link-my-docs" },
+  { title: "Office Policies", url: "/app/docs/assigned", icon: FileText, testId: "link-office-policies" },
 ];
 
 const complianceNav = [

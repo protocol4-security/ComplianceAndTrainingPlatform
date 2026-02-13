@@ -1,4 +1,4 @@
-import { useState, useRef } from "react";
+import { useState, useRef, useMemo } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useParams, useLocation, Link } from "wouter";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
@@ -94,6 +94,51 @@ function getCategoryLabel(category: string) {
   return CATEGORIES.find((c) => c.value === category)?.label || category;
 }
 
+function renderMarkdownToHtml(markdown: string): string {
+  let html = markdown;
+  html = html.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  html = html.replace(/^### (.+)$/gm, '<h3 class="text-lg font-semibold mt-6 mb-2">$1</h3>');
+  html = html.replace(/^## (.+)$/gm, '<h2 class="text-xl font-bold mt-8 mb-3">$1</h2>');
+  html = html.replace(/^# (.+)$/gm, '<h1 class="text-2xl font-bold mt-8 mb-4">$1</h1>');
+  html = html.replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>");
+  html = html.replace(/(?<!\*)\*(?!\*)(.+?)(?<!\*)\*(?!\*)/g, "<em>$1</em>");
+  html = html.replace(/^- (.+)$/gm, '<li class="ml-4 list-disc">$1</li>');
+  html = html.replace(/(<li[^>]*>.*<\/li>\n?)+/g, (match) => `<ul class="my-2 space-y-1">${match}</ul>`);
+  html = html.replace(/^---$/gm, '<hr class="my-4 border-t" />');
+  const blocks = html.split(/\n\n+/);
+  html = blocks
+    .map((block) => {
+      const trimmed = block.trim();
+      if (!trimmed) return "";
+      if (
+        trimmed.startsWith("<h1") ||
+        trimmed.startsWith("<h2") ||
+        trimmed.startsWith("<h3") ||
+        trimmed.startsWith("<ul") ||
+        trimmed.startsWith("<hr")
+      ) {
+        return trimmed;
+      }
+      return `<p class="mb-3 leading-relaxed">${trimmed.replace(/\n/g, "<br />")}</p>`;
+    })
+    .join("\n");
+  return html;
+}
+
+interface MyDocAssignment {
+  id: string;
+  documentVersionId: string;
+  assignedToUserId: string;
+  assignedByUserId: string;
+  dueAt: string | null;
+  status: string;
+  createdAt: string;
+  documentId?: string;
+  documentTitle?: string;
+  versionNumber?: number;
+  category?: string;
+}
+
 function docStatusBadge(status: string) {
   switch (status) {
     case "PUBLISHED":
@@ -159,6 +204,8 @@ const editDocSchema = z.object({
   title: z.string().min(1, "Title is required"),
   description: z.string().optional(),
   status: z.string(),
+  requireAnnualAck: z.boolean().optional(),
+  assignOnHire: z.boolean().optional(),
 });
 
 const textVersionSchema = z.object({
@@ -190,8 +237,23 @@ export default function ComplianceDocDetailPage() {
     user?.role === "OFFICE_ADMIN" ||
     user?.role === "COMPLIANCE_OFFICER";
 
+  const readonlyParam = useMemo(() => {
+    const params = new URLSearchParams(window.location.search);
+    return params.get("readonly") === "1";
+  }, []);
+
+  const isReadOnly = readonlyParam || !isAdmin;
+
+  const [showAckDialog, setShowAckDialog] = useState(false);
+  const [ackChecked, setAckChecked] = useState(false);
+
   const { data: doc, isLoading } = useQuery<DocDetail>({
     queryKey: ["/api/compliance-docs", id],
+  });
+
+  const { data: myAssignments } = useQuery<MyDocAssignment[]>({
+    queryKey: ["/api/doc-assignments/mine"],
+    enabled: isReadOnly,
   });
 
   const latestPublishedVersion = doc?.versions
@@ -216,7 +278,7 @@ export default function ComplianceDocDetailPage() {
 
   const editForm = useForm<z.infer<typeof editDocSchema>>({
     resolver: zodResolver(editDocSchema),
-    defaultValues: { title: "", description: "", status: "DRAFT" },
+    defaultValues: { title: "", description: "", status: "DRAFT", requireAnnualAck: false, assignOnHire: false },
   });
 
   const textVersionForm = useForm<z.infer<typeof textVersionSchema>>({
@@ -349,6 +411,8 @@ export default function ComplianceDocDetailPage() {
         title: doc.title,
         description: doc.description || "",
         status: doc.status,
+        requireAnnualAck: doc.requireAnnualAck ?? false,
+        assignOnHire: doc.assignOnHire ?? false,
       });
     }
     setShowEditDialog(true);
@@ -361,6 +425,30 @@ export default function ComplianceDocDetailPage() {
     }
     return result;
   }
+
+  const pendingAssignment = useMemo(() => {
+    if (!myAssignments || !id) return null;
+    return myAssignments.find(
+      (a) => a.documentId === id && a.status !== "ACKNOWLEDGED"
+    ) || null;
+  }, [myAssignments, id]);
+
+  const ackFromDetailMutation = useMutation({
+    mutationFn: async (assignmentId: string) => {
+      await apiRequest("POST", `/api/doc-assignments/${assignmentId}/acknowledge`);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/doc-assignments/mine"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/dashboard"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/compliance-docs"] });
+      toast({ title: "Document acknowledged" });
+      setShowAckDialog(false);
+      setAckChecked(false);
+    },
+    onError: (err: any) => {
+      toast({ title: "Error", description: err.message, variant: "destructive" });
+    },
+  });
 
   if (isLoading) {
     return (
@@ -377,6 +465,146 @@ export default function ComplianceDocDetailPage() {
   const assignedCount = assignments?.length || 0;
   const acknowledgedCount = assignments?.filter((a) => a.status === "ACKNOWLEDGED").length || 0;
   const overdueCount = assignments?.filter((a) => a.status === "OVERDUE").length || 0;
+
+  if (isReadOnly) {
+    const publishedContent = latestPublishedVersion?.bodyMarkdown
+      ? replaceMergeTags(latestPublishedVersion.bodyMarkdown)
+      : null;
+    const renderedHtml = publishedContent ? renderMarkdownToHtml(publishedContent) : null;
+
+    return (
+      <div className="space-y-6 p-6" data-testid="page-doc-detail-readonly">
+        <div className="flex items-center gap-3">
+          <Button
+            variant="ghost"
+            size="icon"
+            onClick={() => navigate(readonlyParam ? "/app/docs/assigned" : "/app/docs")}
+            data-testid="button-back"
+          >
+            <ArrowLeft className="h-4 w-4" />
+          </Button>
+          <div className="flex-1">
+            <div className="flex items-center gap-3 flex-wrap">
+              <h1 className="text-2xl font-bold" data-testid="text-doc-title">
+                {doc.title}
+              </h1>
+              <Badge variant="outline" data-testid="badge-doc-category">
+                {getCategoryLabel(doc.category)}
+              </Badge>
+            </div>
+            {doc.description && (
+              <p className="text-sm text-muted-foreground mt-1" data-testid="text-doc-description">
+                {doc.description}
+              </p>
+            )}
+          </div>
+        </div>
+
+        <Card data-testid="card-readonly-content">
+          <CardContent className="p-6">
+            {renderedHtml ? (
+              <div
+                className="text-sm"
+                data-testid="text-readonly-content"
+                dangerouslySetInnerHTML={{ __html: renderedHtml }}
+              />
+            ) : latestPublishedVersion?.fileName ? (
+              <div className="flex items-center gap-3" data-testid="text-file-only">
+                <FileText className="h-5 w-5 text-muted-foreground" />
+                <span className="text-sm">{latestPublishedVersion.fileName}</span>
+                <a
+                  href={`/api/compliance-doc-versions/${latestPublishedVersion.id}/download`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  <Button size="sm" variant="outline" data-testid="button-download-readonly">
+                    <Download className="h-4 w-4 mr-1" />
+                    Download
+                  </Button>
+                </a>
+              </div>
+            ) : (
+              <p className="text-sm text-muted-foreground" data-testid="text-no-published-content">
+                No published content available for this document.
+              </p>
+            )}
+          </CardContent>
+        </Card>
+
+        {pendingAssignment && (
+          <Card data-testid="card-acknowledge-prompt">
+            <CardContent className="p-6 flex flex-col items-center gap-4">
+              <p className="text-sm text-muted-foreground text-center">
+                You have been assigned to acknowledge this document.
+              </p>
+              <Button
+                onClick={() => {
+                  setShowAckDialog(true);
+                  setAckChecked(false);
+                }}
+                data-testid="button-acknowledge-doc"
+              >
+                <Check className="h-4 w-4 mr-2" />
+                Acknowledge this Document
+              </Button>
+            </CardContent>
+          </Card>
+        )}
+
+        <Dialog
+          open={showAckDialog}
+          onOpenChange={(open) => {
+            if (!open) {
+              setShowAckDialog(false);
+              setAckChecked(false);
+            }
+          }}
+        >
+          <DialogContent data-testid="dialog-acknowledge-detail">
+            <DialogHeader>
+              <DialogTitle>Acknowledge Document</DialogTitle>
+              <DialogDescription>{doc.title}</DialogDescription>
+            </DialogHeader>
+            <div className="space-y-4">
+              <p className="text-sm" data-testid="text-ack-statement">
+                I acknowledge that I have read and understand this document.
+              </p>
+              <label className="flex items-start gap-3 cursor-pointer">
+                <Checkbox
+                  checked={ackChecked}
+                  onCheckedChange={(checked) => setAckChecked(!!checked)}
+                  data-testid="checkbox-acknowledge-detail"
+                />
+                <span className="text-sm">
+                  I confirm that I have read and understood the contents of this document.
+                </span>
+              </label>
+            </div>
+            <DialogFooter>
+              <Button
+                variant="outline"
+                onClick={() => {
+                  setShowAckDialog(false);
+                  setAckChecked(false);
+                }}
+                data-testid="button-cancel-acknowledge-detail"
+              >
+                Cancel
+              </Button>
+              <Button
+                onClick={() => pendingAssignment && ackFromDetailMutation.mutate(pendingAssignment.id)}
+                disabled={!ackChecked || ackFromDetailMutation.isPending}
+                data-testid="button-submit-acknowledge-detail"
+              >
+                <Check className="h-4 w-4 mr-2" />
+                Acknowledge
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6 p-6" data-testid="page-doc-detail">
@@ -732,6 +960,44 @@ export default function ComplianceDocDetailPage() {
                       </SelectContent>
                     </Select>
                     <FormMessage />
+                  </FormItem>
+                )}
+              />
+              <FormField
+                control={editForm.control}
+                name="requireAnnualAck"
+                render={({ field }) => (
+                  <FormItem className="flex flex-row items-center gap-3 space-y-0">
+                    <FormControl>
+                      <Checkbox
+                        checked={field.value}
+                        onCheckedChange={field.onChange}
+                        data-testid="checkbox-require-annual-ack"
+                      />
+                    </FormControl>
+                    <div>
+                      <FormLabel className="text-sm font-medium">Require Annual Re-Acknowledgement</FormLabel>
+                      <p className="text-xs text-muted-foreground">Staff must re-acknowledge this document each calendar year</p>
+                    </div>
+                  </FormItem>
+                )}
+              />
+              <FormField
+                control={editForm.control}
+                name="assignOnHire"
+                render={({ field }) => (
+                  <FormItem className="flex flex-row items-center gap-3 space-y-0">
+                    <FormControl>
+                      <Checkbox
+                        checked={field.value}
+                        onCheckedChange={field.onChange}
+                        data-testid="checkbox-assign-on-hire"
+                      />
+                    </FormControl>
+                    <div>
+                      <FormLabel className="text-sm font-medium">Assign on Hire</FormLabel>
+                      <p className="text-xs text-muted-foreground">Automatically assign this document to new staff members when they are added</p>
+                    </div>
                   </FormItem>
                 )}
               />

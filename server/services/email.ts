@@ -305,6 +305,45 @@ export const emailService = {
     }
   },
 
+  async sendDocAssignedEmail(
+    toEmail: string,
+    userName: string,
+    docTitle: string,
+    dueDate: Date | null
+  ): Promise<void> {
+    if (!process.env.SENDGRID_API_KEY) {
+      console.error("SENDGRID_API_KEY not configured — cannot send doc assignment email to", toEmail);
+      return;
+    }
+    try {
+      const policiesUrl = `${BASE_URL}/app/docs/assigned`;
+      const duePart = dueDate
+        ? p(`Please acknowledge this document by <strong>${dueDate.toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" })}</strong>.`)
+        : p(`Please review and acknowledge this document at your earliest convenience.`);
+      await sgMail.send({
+        to: toEmail,
+        from: FROM_EMAIL,
+        subject: `Action Required: Acknowledge "${docTitle}"`,
+        html: emailWrapper(
+          "Document Acknowledgment Required",
+          `${p(`Hi ${userName},`)}
+          ${p(`You have been assigned a new compliance document to review and acknowledge:`)}
+          <table style="margin:16px 0;border:1px solid #e4e4e7;border-radius:6px;overflow:hidden;" cellpadding="0" cellspacing="0">
+            <tr>
+              <td style="padding:8px 16px;background-color:#f9fafb;font-weight:600;color:#3f3f46;font-size:14px;">Document</td>
+              <td style="padding:8px 16px;color:#18181b;font-size:14px;">${docTitle}</td>
+            </tr>
+          </table>
+          ${duePart}
+          ${btn(policiesUrl, "Review & Acknowledge")}
+          ${p(`If you have any questions, please contact your office administrator.`)}`
+        ),
+      });
+    } catch (err) {
+      logSendGridError("Failed to send doc assignment email", err);
+    }
+  },
+
   async sendBulkInviteEmail(
     toEmail: string,
     userName: string,

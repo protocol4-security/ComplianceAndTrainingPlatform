@@ -819,6 +819,24 @@ export async function registerRoutes(
         });
       }
 
+      const assignOnHireDocs = await storage.getAssignOnHireComplianceDocs(req.session.orgId!);
+      for (const doc of assignOnHireDocs) {
+        const latestVersion = await storage.getLatestPublishedVersion(doc.id);
+        if (latestVersion) {
+          try {
+            await storage.createDocAckAssignment({
+              documentVersionId: latestVersion.id,
+              assignedToUserId: user.id,
+              assignedByUserId: req.session.userId!,
+              status: "PENDING",
+              dueAt: null,
+            });
+          } catch (e) {
+            console.error("Failed to auto-assign doc on hire:", e);
+          }
+        }
+      }
+
       const { passwordHash: _, ...safeUser } = user;
       res.json(safeUser);
     } catch (err: any) {
@@ -2520,10 +2538,71 @@ export async function registerRoutes(
     });
 
     const auditLog = await storage.getAuditEventsByOrg(orgId);
-    const recentActivity = auditLog.slice(0, 5).map((e) => ({
-      type: e.type.replace(/_/g, " "),
-      description: e.metadata ? Object.values(e.metadata as Record<string, any>).join(" - ") : "",
-      date: new Date(e.createdAt).toLocaleDateString(),
+    const recentActivity = await Promise.all(auditLog.slice(0, 5).map(async (e) => {
+      const meta = (e.metadata || {}) as Record<string, any>;
+      let description = "";
+      try {
+        switch (e.type) {
+          case "COMPLIANCE_DOC_CREATED": {
+            description = meta.title || "New document created";
+            break;
+          }
+          case "COMPLIANCE_DOC_VERSION_PUBLISHED": {
+            if (meta.documentId) {
+              const d = await storage.getComplianceDoc(meta.documentId);
+              description = d ? `${d.title} published` : "Document version published";
+            } else { description = "Document version published"; }
+            break;
+          }
+          case "DOC_ACK_ASSIGNED": {
+            if (meta.documentId) {
+              const d = await storage.getComplianceDoc(meta.documentId);
+              description = d ? `${d.title} — ${meta.assignedCount || ''} staff assigned` : `${meta.assignedCount || ''} staff assigned`;
+            } else { description = `${meta.assignedCount || ''} acknowledgments assigned`; }
+            break;
+          }
+          case "DOC_ACKNOWLEDGED": {
+            if (meta.assignmentId) {
+              const assignment = await storage.getDocAckAssignment(meta.assignmentId);
+              if (assignment) {
+                const user = await storage.getUser(assignment.assignedToUserId);
+                const version = await storage.getComplianceDocVersion(assignment.documentVersionId);
+                const doc = version ? await storage.getComplianceDoc(version.documentId) : null;
+                description = `${user?.name || 'Staff'} acknowledged ${doc?.title || 'document'}`;
+              } else { description = "Document acknowledged"; }
+            } else { description = "Document acknowledged"; }
+            break;
+          }
+          case "USER_LOGIN": {
+            description = meta.email || "User logged in";
+            break;
+          }
+          case "COMPLIANCE_EVIDENCE_UPLOADED": {
+            description = meta.taskTitle ? `${meta.taskTitle} — ${meta.fileName || 'file uploaded'}` : (meta.fileName || "Evidence uploaded");
+            break;
+          }
+          case "COMPLIANCE_EVIDENCE_DELETED": {
+            description = meta.fileName || "Evidence deleted";
+            break;
+          }
+          case "TRAINING_ASSIGNED": {
+            description = meta.moduleName || meta.trackName || "Training assigned";
+            break;
+          }
+          case "TRAINING_COMPLETED": {
+            description = meta.moduleName || "Training completed";
+            break;
+          }
+          default: {
+            description = meta.title || meta.description || Object.values(meta).filter(v => typeof v === 'string').join(" — ") || e.type.replace(/_/g, " ").toLowerCase();
+          }
+        }
+      } catch { description = Object.values(meta).filter(v => typeof v === 'string').join(" — ") || ""; }
+      return {
+        type: e.type.replace(/_/g, " "),
+        description,
+        date: new Date(e.createdAt).toLocaleDateString(),
+      };
     }));
 
     const totalOverdue = overdue.length + overdueTaskCount;
@@ -3768,11 +3847,15 @@ export async function registerRoutes(
       if (!doc || doc.orgId !== req.session.orgId) {
         return res.status(404).json({ message: "Document not found" });
       }
-      const { title, description, status } = req.body;
+      const { title, description, status, category, requirementKey, requireAnnualAck, assignOnHire } = req.body;
       const updates: any = {};
       if (title !== undefined) updates.title = title;
       if (description !== undefined) updates.description = description;
       if (status !== undefined) updates.status = status;
+      if (category !== undefined) updates.category = category;
+      if (requirementKey !== undefined) updates.requirementKey = requirementKey;
+      if (requireAnnualAck !== undefined) updates.requireAnnualAck = requireAnnualAck;
+      if (assignOnHire !== undefined) updates.assignOnHire = assignOnHire;
       const updated = await storage.updateComplianceDoc(doc.id, updates);
       res.json(updated);
     } catch (err: any) {
@@ -3995,6 +4078,21 @@ export async function registerRoutes(
         type: "DOC_ACK_ASSIGNED",
         metadata: { documentId: doc.id, versionId: version.id, assignedCount: created.length },
       });
+      for (const assignment of created) {
+        try {
+          const assignedUser = await storage.getUser(assignment.assignedToUserId);
+          if (assignedUser?.email) {
+            await emailService.sendDocAssignedEmail(
+              assignedUser.email,
+              assignedUser.name,
+              doc.title,
+              parsedDueAt
+            );
+          }
+        } catch (emailErr) {
+          console.error("Failed to send doc assignment email:", emailErr);
+        }
+      }
       res.json({ assigned: created.length, assignments: created });
     } catch (err: any) {
       res.status(400).json({ message: err.message });
@@ -4010,7 +4108,37 @@ export async function registerRoutes(
         return res.status(404).json({ message: "Document not found" });
       }
       const assignments = await storage.getDocAckAssignmentsByVersion(version.id);
-      res.json(assignments);
+      const enriched = await Promise.all(assignments.map(async (a) => {
+        const user = await storage.getUser(a.assignedToUserId);
+        return { ...a, assignedToName: user?.name || user?.email || a.assignedToUserId };
+      }));
+      res.json(enriched);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.get("/api/doc-assignments/user/:userId", requireAuth, checkOrgStatus, async (req, res) => {
+    try {
+      const targetUser = await storage.getUser(req.params.userId);
+      if (!targetUser || targetUser.orgId !== req.session.orgId) {
+        return res.status(404).json({ message: "User not found" });
+      }
+      const assignments = await storage.getDocAckAssignmentsByUser(req.params.userId);
+      const enriched = await Promise.all(assignments.map(async (a) => {
+        const version = await storage.getComplianceDocVersion(a.documentVersionId);
+        let documentTitle: string | undefined;
+        let versionNumber: number | undefined;
+        if (version) {
+          versionNumber = version.versionNumber;
+          const doc = await storage.getComplianceDoc(version.documentId);
+          if (doc) {
+            documentTitle = doc.title;
+          }
+        }
+        return { ...a, documentTitle, versionNumber };
+      }));
+      res.json(enriched);
     } catch (err: any) {
       res.status(500).json({ message: err.message });
     }
@@ -4037,6 +4165,58 @@ export async function registerRoutes(
         return { ...a, documentId, documentTitle, versionNumber, category };
       }));
       res.json(enriched);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.post("/api/doc-assignments/check-annual-reack", requireAuth, checkOrgStatus, async (req, res) => {
+    try {
+      const userId = req.session.userId!;
+      const orgId = req.session.orgId!;
+      const currentYear = new Date().getFullYear();
+      const assignments = await storage.getDocAckAssignmentsByUser(userId);
+      let created = 0;
+
+      const pendingDocIds = new Set<string>();
+      for (const a of assignments) {
+        if (a.status !== "ACKNOWLEDGED") {
+          const version = await storage.getComplianceDocVersion(a.documentVersionId);
+          if (version) pendingDocIds.add(version.documentId);
+        }
+      }
+
+      for (const a of assignments) {
+        if (a.status !== "ACKNOWLEDGED") continue;
+        const version = await storage.getComplianceDocVersion(a.documentVersionId);
+        if (!version) continue;
+        const doc = await storage.getComplianceDoc(version.documentId);
+        if (!doc || !doc.requireAnnualAck || doc.status !== "PUBLISHED") continue;
+        if (pendingDocIds.has(doc.id)) continue;
+
+        const ack = await storage.getDocAcknowledgementByUserAndVersion(userId, a.documentVersionId);
+        const ackYear = ack?.acknowledgedAt ? new Date(ack.acknowledgedAt).getFullYear() : 0;
+        if (ackYear >= currentYear) continue;
+
+        const latestVersion = await storage.getLatestPublishedVersion(doc.id);
+        const targetVersionId = latestVersion?.id || a.documentVersionId;
+
+        const existing = await storage.getDocAckAssignmentByUserAndVersion(userId, targetVersionId);
+        if (existing && existing.status !== "ACKNOWLEDGED") continue;
+
+        await storage.createDocAckAssignment({
+          orgId,
+          documentVersionId: targetVersionId,
+          assignedToUserId: userId,
+          assignedByUserId: userId,
+          status: "PENDING",
+          dueAt: null,
+        });
+        pendingDocIds.add(doc.id);
+        created++;
+      }
+
+      res.json({ created });
     } catch (err: any) {
       res.status(500).json({ message: err.message });
     }

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { Link } from "wouter";
 import { Card, CardContent } from "@/components/ui/card";
@@ -25,6 +25,7 @@ import {
 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { queryClient, apiRequest } from "@/lib/queryClient";
+import { useAuth } from "@/lib/auth";
 
 interface MyAssignment {
   id: string;
@@ -38,6 +39,16 @@ interface MyAssignment {
   documentTitle?: string;
   versionNumber?: number;
   category?: string;
+}
+
+interface ComplianceDoc {
+  id: string;
+  title: string;
+  category: string;
+  status: string;
+  description?: string;
+  requireAnnualAck?: boolean;
+  assignOnHire?: boolean;
 }
 
 function assignmentStatusBadge(status: string) {
@@ -68,11 +79,28 @@ function assignmentStatusBadge(status: string) {
 
 export default function MyDocsPage() {
   const { toast } = useToast();
+  const { user } = useAuth();
   const [ackDialogAssignment, setAckDialogAssignment] = useState<MyAssignment | null>(null);
   const [ackChecked, setAckChecked] = useState(false);
 
-  const { data: assignments, isLoading } = useQuery<MyAssignment[]>({
+  const reackChecked = useRef(false);
+  const { data: assignments, isLoading: assignmentsLoading } = useQuery<MyAssignment[]>({
     queryKey: ["/api/doc-assignments/mine"],
+  });
+
+  useEffect(() => {
+    if (!reackChecked.current) {
+      reackChecked.current = true;
+      apiRequest("POST", "/api/doc-assignments/check-annual-reack")
+        .then(() => {
+          queryClient.invalidateQueries({ queryKey: ["/api/doc-assignments/mine"] });
+        })
+        .catch(() => {});
+    }
+  }, []);
+
+  const { data: complianceDocs, isLoading: docsLoading } = useQuery<ComplianceDoc[]>({
+    queryKey: ["/api/compliance-docs"],
   });
 
   const acknowledgeMutation = useMutation({
@@ -82,6 +110,7 @@ export default function MyDocsPage() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/doc-assignments/mine"] });
       queryClient.invalidateQueries({ queryKey: ["/api/dashboard"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/compliance-docs"] });
       toast({ title: "Document acknowledged" });
       setAckDialogAssignment(null);
       setAckChecked(false);
@@ -93,6 +122,64 @@ export default function MyDocsPage() {
 
   const pending = (assignments || []).filter((a) => a.status !== "ACKNOWLEDGED");
   const completed = (assignments || []).filter((a) => a.status === "ACKNOWLEDGED");
+  const publishedDocs = (complianceDocs || []).filter((d) => d.status === "PUBLISHED");
+
+  const isLoading = assignmentsLoading || docsLoading;
+
+  function renderPolicyList(items: ComplianceDoc[]) {
+    if (items.length === 0) {
+      return (
+        <Card>
+          <CardContent className="flex flex-col items-center justify-center py-12">
+            <FileText className="mb-3 h-10 w-10 text-muted-foreground" />
+            <p className="text-sm text-muted-foreground" data-testid="text-no-policies">
+              No published office policies available.
+            </p>
+          </CardContent>
+        </Card>
+      );
+    }
+
+    return (
+      <div className="space-y-2">
+        {items.map((doc) => (
+          <Card key={doc.id} data-testid={`card-policy-${doc.id}`}>
+            <CardContent className="p-4">
+              <div className="flex items-center justify-between gap-4 flex-wrap">
+                <div className="flex items-center gap-3 min-w-0 flex-1">
+                  <FileText className="h-5 w-5 shrink-0 text-muted-foreground" />
+                  <div className="min-w-0 flex-1">
+                    <p className="font-medium" data-testid={`text-policy-title-${doc.id}`}>
+                      {doc.title}
+                    </p>
+                    <div className="flex items-center gap-3 mt-1 text-xs text-muted-foreground flex-wrap">
+                      {doc.category && (
+                        <span data-testid={`text-policy-category-${doc.id}`}>{doc.category}</span>
+                      )}
+                      {doc.description && (
+                        <span className="truncate max-w-xs">{doc.description}</span>
+                      )}
+                    </div>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <Badge variant="secondary" className="no-default-hover-elevate no-default-active-elevate" data-testid={`badge-published-${doc.id}`}>
+                    Published
+                  </Badge>
+                  <Link href={`/app/docs/${doc.id}?readonly=1`}>
+                    <Button size="sm" variant="ghost" data-testid={`button-view-policy-${doc.id}`}>
+                      <Eye className="h-4 w-4 mr-1" />
+                      View
+                    </Button>
+                  </Link>
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+        ))}
+      </div>
+    );
+  }
 
   function renderAssignmentList(items: MyAssignment[], isCompleted: boolean) {
     if (items.length === 0) {
@@ -157,7 +244,7 @@ export default function MyDocsPage() {
                 <div className="flex items-center gap-2 shrink-0">
                   {assignmentStatusBadge(assignment.status)}
                   {assignment.documentId && (
-                    <Link href={`/app/docs/${assignment.documentId}`}>
+                    <Link href={`/app/docs/${assignment.documentId}?readonly=1`}>
                       <Button size="sm" variant="ghost" data-testid={`button-view-assignment-${assignment.id}`}>
                         <Eye className="h-4 w-4 mr-1" />
                         View
@@ -187,13 +274,13 @@ export default function MyDocsPage() {
   }
 
   return (
-    <div className="space-y-6 p-6" data-testid="page-my-docs">
+    <div className="space-y-6 p-6" data-testid="page-office-policies">
       <div>
         <h1 className="text-2xl font-bold" data-testid="text-page-title">
-          My Documents
+          Office Policies
         </h1>
         <p className="text-muted-foreground">
-          Review and acknowledge assigned compliance documents
+          View office policies and acknowledge assigned compliance documents
         </p>
       </div>
 
@@ -204,21 +291,31 @@ export default function MyDocsPage() {
           ))}
         </div>
       ) : (
-        <Tabs defaultValue="pending" data-testid="tabs-my-docs">
+        <Tabs defaultValue="policies" data-testid="tabs-office-policies">
           <TabsList>
-            <TabsTrigger value="pending" data-testid="tab-pending">
-              Pending
+            <TabsTrigger value="policies" data-testid="tab-all-policies">
+              Office Policies
+              {publishedDocs.length > 0 && (
+                <Badge variant="outline" className="ml-2">{publishedDocs.length}</Badge>
+              )}
+            </TabsTrigger>
+            <TabsTrigger value="pending" data-testid="tab-pending-ack">
+              Pending Acknowledgements
               {pending.length > 0 && (
                 <Badge variant="secondary" className="ml-2">{pending.length}</Badge>
               )}
             </TabsTrigger>
-            <TabsTrigger value="completed" data-testid="tab-completed">
+            <TabsTrigger value="completed" data-testid="tab-completed-ack">
               Completed
               {completed.length > 0 && (
                 <Badge variant="outline" className="ml-2">{completed.length}</Badge>
               )}
             </TabsTrigger>
           </TabsList>
+
+          <TabsContent value="policies" className="mt-4">
+            {renderPolicyList(publishedDocs)}
+          </TabsContent>
 
           <TabsContent value="pending" className="mt-4">
             {renderAssignmentList(pending, false)}

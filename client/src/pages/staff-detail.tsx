@@ -18,7 +18,7 @@ import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "
 import {
   ArrowLeft, Mail, Briefcase, CalendarDays, Award,
   BookOpen, CheckCircle, Clock, Pencil, KeyRound,
-  UserX, UserCheck, Loader2, AlertTriangle, Plus,
+  UserX, UserCheck, Loader2, AlertTriangle, Plus, FileText,
 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest } from "@/lib/queryClient";
@@ -89,6 +89,16 @@ export default function StaffDetailPage() {
 
   const { data: jobFunctions } = useQuery<JobFunctionItem[]>({ queryKey: ["/api/job-functions"] });
   const { data: allModules } = useQuery<ModuleTemplate[]>({ queryKey: ["/api/modules"] });
+
+  const { data: docAssignments } = useQuery<any[]>({
+    queryKey: ["/api/staff", staffId, "doc-assignments"],
+    queryFn: async () => {
+      const res = await fetch(`/api/doc-assignments/user/${staffId}`, { credentials: "include" });
+      if (!res.ok) return [];
+      return res.json();
+    },
+    enabled: !!staffId,
+  });
 
   const assignModuleMutation = useMutation({
     mutationFn: async (formData: { moduleTemplateId: string; dueDate?: string }) => {
@@ -482,6 +492,57 @@ export default function StaffDetailPage() {
           </div>
         </DialogContent>
       </Dialog>
+
+      <div className="space-y-4">
+        <h2 className="text-lg font-semibold" data-testid="text-doc-acknowledgements-heading">Document Acknowledgements</h2>
+
+        {(!docAssignments || docAssignments.length === 0) ? (
+          <Card>
+            <CardContent className="flex flex-col items-center py-12 text-center">
+              <FileText className="mb-2 h-8 w-8 text-muted-foreground opacity-50" />
+              <p className="text-sm text-muted-foreground" data-testid="text-no-doc-assignments">No document assignments.</p>
+            </CardContent>
+          </Card>
+        ) : (
+          <div className="space-y-2">
+            {docAssignments.map((da: any) => (
+              <Card key={da.id} data-testid={`card-doc-assignment-${da.id}`}>
+                <CardContent className="flex items-center justify-between gap-2 p-4">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2">
+                      <FileText className="h-4 w-4 shrink-0 text-muted-foreground" />
+                      <p className="font-medium text-sm truncate" data-testid={`text-doc-title-${da.id}`}>
+                        {da.documentTitle || "Untitled Document"}
+                      </p>
+                    </div>
+                    <div className="mt-1 flex flex-wrap items-center gap-2">
+                      {da.status === "ACKNOWLEDGED" ? (
+                        <Badge variant="default" className="text-xs" data-testid={`badge-doc-status-${da.id}`}>
+                          <CheckCircle className="mr-1 h-3 w-3" />Acknowledged
+                        </Badge>
+                      ) : (
+                        <Badge variant="secondary" className="text-xs" data-testid={`badge-doc-status-${da.id}`}>
+                          <Clock className="mr-1 h-3 w-3" />Pending
+                        </Badge>
+                      )}
+                      {da.dueDate && (
+                        <span className="text-xs text-muted-foreground" data-testid={`text-doc-due-${da.id}`}>
+                          Due {new Date(da.dueDate).toLocaleDateString()}
+                        </span>
+                      )}
+                      {da.status === "ACKNOWLEDGED" && da.acknowledgedAt && (
+                        <span className="text-xs text-muted-foreground" data-testid={`text-doc-ack-date-${da.id}`}>
+                          Acknowledged {new Date(da.acknowledgedAt).toLocaleDateString()}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                </CardContent>
+              </Card>
+            ))}
+          </div>
+        )}
+      </div>
 
       <div className="space-y-4">
         <h2 className="text-lg font-semibold" data-testid="text-certificates-heading">Certificates</h2>

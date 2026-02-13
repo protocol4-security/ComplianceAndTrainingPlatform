@@ -312,6 +312,8 @@ export const complianceDocuments = pgTable("compliance_documents", {
   status: complianceDocStatusEnum("status").notNull().default("DRAFT"),
   sourceTemplateId: varchar("source_template_id"),
   sourceTemplateVersionId: varchar("source_template_version_id"),
+  requireAnnualAck: boolean("require_annual_ack").notNull().default(false),
+  assignOnHire: boolean("assign_on_hire").notNull().default(false),
   createdByUserId: varchar("created_by_user_id").notNull(),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
