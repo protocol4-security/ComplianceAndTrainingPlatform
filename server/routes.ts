@@ -827,6 +827,7 @@ export async function registerRoutes(
         if (latestVersion) {
           try {
             await storage.createDocAckAssignment({
+              orgId: req.session.orgId!,
               documentVersionId: latestVersion.id,
               assignedToUserId: user.id,
               assignedByUserId: req.session.userId!,
@@ -2125,9 +2126,13 @@ export async function registerRoutes(
       : allOrgAssignments.filter((a) => a.userId === userId);
 
     const activeStaff = staff.filter((s) => s.isActive);
-    const completed = relevantAssignments.filter((a) => a.status === "COMPLETED");
-    const overdue = relevantAssignments.filter((a) => a.status === "OVERDUE");
-    const total = relevantAssignments.length;
+    const activeStaffIds = new Set(activeStaff.map(s => s.id));
+    const activeAssignments = isAdmin
+      ? allOrgAssignments.filter((a) => activeStaffIds.has(a.userId))
+      : relevantAssignments;
+    const completed = activeAssignments.filter((a) => a.status === "COMPLETED");
+    const overdue = activeAssignments.filter((a) => a.status === "OVERDUE");
+    const total = activeAssignments.length;
     const completionPercentage = total > 0 ? Math.round((completed.length / total) * 100) : 0;
 
     if (!isAdmin) {
@@ -2192,8 +2197,8 @@ export async function registerRoutes(
     const hipaaModuleIds = new Set(modules.filter(m => m.track === "HIPAA" && m.status === "PUBLISHED").map(m => m.id));
     const oshaModuleIds = new Set(modules.filter(m => m.track === "OSHA" && m.status === "PUBLISHED").map(m => m.id));
 
-    const hipaaAssignments = allOrgAssignments.filter(a => hipaaModuleIds.has(a.moduleTemplateId));
-    const oshaAssignments = allOrgAssignments.filter(a => oshaModuleIds.has(a.moduleTemplateId));
+    const hipaaAssignments = activeAssignments.filter(a => hipaaModuleIds.has(a.moduleTemplateId));
+    const oshaAssignments = activeAssignments.filter(a => oshaModuleIds.has(a.moduleTemplateId));
     const hipaaCompleted = hipaaAssignments.filter(a => a.status === "COMPLETED").length;
     const oshaCompleted = oshaAssignments.filter(a => a.status === "COMPLETED").length;
     const hipaaCoveragePercent = hipaaAssignments.length > 0 ? Math.round((hipaaCompleted / hipaaAssignments.length) * 100) : 0;
@@ -2293,10 +2298,11 @@ export async function registerRoutes(
       };
 
       const allAckAssignments = await storage.getDocAckAssignmentsByOrg(orgId);
+      const activeAckAssignments = allAckAssignments.filter(a => activeStaffIds.has(a.assignedToUserId));
       const now = new Date();
-      requiredPolicyAcksCount = allAckAssignments.length;
-      completedPolicyAcksCount = allAckAssignments.filter(a => a.status === "ACKNOWLEDGED").length;
-      overduePolicyAcksCount = allAckAssignments.filter(a => {
+      requiredPolicyAcksCount = activeAckAssignments.length;
+      completedPolicyAcksCount = activeAckAssignments.filter(a => a.status === "ACKNOWLEDGED").length;
+      overduePolicyAcksCount = activeAckAssignments.filter(a => {
         if (a.status === "ACKNOWLEDGED") return false;
         if (a.dueAt && new Date(a.dueAt) < now) return true;
         return false;
