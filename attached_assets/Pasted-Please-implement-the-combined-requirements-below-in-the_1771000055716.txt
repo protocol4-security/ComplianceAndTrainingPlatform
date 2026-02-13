@@ -1,0 +1,135 @@
+Please implement the combined requirements below in the existing Protocol4 multi-tenant app, matching the current UI/UX patterns, components, styling, and information architecture already in place. Do NOT redesign the app from scratch—extend the current flows so the experience “jives” with what users already see on the dashboard, training assignment modal, and policies UI.
+
+========================================
+COMBINED REQUIREMENTS
+========================================
+
+A) POLICY ACKNOWLEDGEMENTS MUST FACTOR INTO OVERALL RISK SCORE
+1) Risk/Readiness Computation Updates
+- The dashboard’s overall Audit Readiness % (or Audit Exposure Level) must incorporate Office Policy Acknowledgements.
+- Add scoring inputs:
+  - publishedOfficePoliciesCount
+  - requiredPolicyAcknowledgementsCount (for active users; for policies that require acknowledgment)
+  - completedPolicyAcknowledgementsCount
+  - overduePolicyAcknowledgementsCount
+  - policyAcknowledgementCoveragePercent = completed / required * 100
+- Add a “Policy Acknowledgement Coverage” category to the overall score with a meaningful weight (suggest 20–30%).
+- The weighting/config should be easy to adjust (constants/config file).
+- Empty-state rule:
+  - If there are zero published office policies, the acknowledgement coverage percent should not be treated as “100%”; instead it should defer to the “No Policies in Place” penalty described in section B.
+- Add dashboard KPI tiles/rows consistent with current dashboard style:
+  - “Policy Acknowledgement Coverage: X%”
+  - “Overdue Policy Acknowledgements: N”
+  - “Published Office Policies: X”
+
+2) Ensure Only OFFICE POLICIES (tenant policies) count
+- Policy Templates do NOT impact tenant risk score until imported/copied and published as Office Policies.
+
+========================================
+
+B) HAVING NO POLICIES MUST AFFECT RISK SCORE + SHOW A DASHBOARD WARNING
+1) Risk Score Penalty for No Published Office Policies
+- If publishedOfficePoliciesCount == 0:
+  - Apply a meaningful readiness penalty and/or elevate exposure level.
+  - Implement as a dedicated “Policies Present” score category:
+    - PoliciesPresentScore = 0 when none exist, 100 when at least 1 exists.
+    - Weight it 15–25% of total readiness.
+  - This penalty must apply even if training coverage is high.
+
+2) Dashboard Risk Factor Item + Tooltip Remediation
+- If publishedOfficePoliciesCount == 0, show a prominent risk factor entry in the “Risk Factors / Fix First” area (use existing component patterns):
+  - Severity: HIGH by default, CRITICAL if combined with other major gaps
+  - Title: “No Office Policies Published”
+  - Description: “Policies help document expectations and support audit readiness.”
+- Add a tooltip/help icon consistent with existing UI tooltips that explains remediation:
+  - “Go to Compliance Documents → Office Policies”
+  - “Import core templates (HIPAA Privacy, HIPAA Security, Incident Response, Sanctions, Acceptable Use, OSHA basics)”
+  - “Customize for your practice”
+  - “Publish the policy”
+  - “Assign acknowledgements to Entire Office”
+- Add a “Fix Now” CTA button (consistent with existing action buttons) linking to:
+  - /app/policies (Office Policies tab)
+  - Optionally auto-open “Import from Templates” modal if available.
+
+3) Policies Page Empty State
+- On /app/policies → Office Policies tab, when there are 0 policies:
+  - Show a helpful empty state card that matches existing empty state styling:
+    - Title: “Add your first Office Policy”
+    - Buttons: “Import from Templates” and “Create New Policy”
+    - Disclaimer: “Templates are provided for convenience and must be reviewed and customized for your practice.”
+
+========================================
+
+C) ASSIGN POLICIES TO ENTIRE OFFICE + MULTI-ROLE CHECKBOX ASSIGNMENT
+1) Policy Acknowledgement Assignment Enhancements
+- When assigning an Office Policy version for acknowledgement, add targeting options:
+  - Specific users (existing behavior)
+  - Roles (multi-select checkboxes; allow selecting multiple roles)
+  - Entire Office (all active users)
+- Entire Office:
+  - Assign to all currently active users.
+  - Optional: include a toggle “Auto-assign to future hires” (store rule if implemented; acceptable to skip if too complex for MVP, but preferred).
+
+2) Training Assignment Enhancements
+- Update the training assignment UI to match the policy assignment enhancements:
+  - Roles should be multi-select checkboxes (not a single dropdown)
+  - Allow selecting multiple roles
+  - Add “Entire Office” option
+- Avoid duplicate assignments:
+  - If a user matches multiple selected roles, create only one assignment per (trainingModuleId, userId).
+
+3) UX Requirements (must match existing patterns)
+- Use existing modal/dialog patterns and shadcn/ui components already used in the app.
+- Role selection must be a checkbox list (OWNER, OFFICE_ADMIN, COMPLIANCE_OFFICER, STAFF, etc.).
+- Place “Entire Office” checkbox at the top of the target selection area, consistent with existing layout.
+- Show a confirmation summary before submitting:
+  - “This will assign to X users.”
+- If X is large (e.g., >25), show a subtle warning note (same style as existing warnings).
+
+========================================
+
+D) DATA / API / MODEL CONSIDERATIONS (Implement only what’s needed; keep it simple)
+1) Compute Overdue and Coverage
+- Overdue if dueAt < now and not acknowledged/completed.
+- No cron required; compute at query time.
+
+2) Optional AssignmentBatch (preferred if you support “auto-assign new hires”)
+- If implementing “auto-assign to future hires,” introduce a minimal AssignmentBatch model:
+  - orgId
+  - targetType: USERS | ROLES | ENTIRE_OFFICE
+  - rolesSelected: string[] (nullable)
+  - autoAssignNewHires boolean default false
+  - references documentVersionId or trainingModuleId
+  - createdByUserId
+  - createdAt
+- Individual per-user assignment rows still required for tracking status.
+
+========================================
+
+E) DELIVERABLES
+1) Dashboard
+- Update scoring algorithm to include:
+  - Policy acknowledgement coverage contribution
+  - No policies penalty
+- Add dashboard KPIs for policy coverage + overdue counts + published policy count.
+- Add risk factor item for “No Office Policies Published” with tooltip remediation + Fix Now CTA.
+
+2) Policies
+- Ensure Office Policies tab empty state helps users create/import templates and publish.
+- Ensure acknowledgement assignment supports Entire Office + multi-role checkboxes.
+
+3) Training
+- Ensure training assignment supports Entire Office + multi-role checkboxes.
+
+4) Quality & Consistency
+- The UI must match existing dashboard/assignment patterns: typography, spacing, cards, buttons, alerts, tooltips.
+- No major UI overhaul; integrate into existing components and routes.
+
+IMPORTANT NOTES
+- Do not update old tenant policies when platform templates are changed (templates only affect new tenants).
+- Templates must include disclaimer: “Templates must be reviewed and customized for your practice.”
+- Only tenant Office Policies affect tenant risk score.
+
+========================================
+END
+========================================

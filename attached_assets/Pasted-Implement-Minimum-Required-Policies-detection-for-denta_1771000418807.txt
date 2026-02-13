@@ -1,0 +1,146 @@
+Implement “Minimum Required Policies” detection for dental offices (HIPAA + OSHA) and surface missing items in BOTH:
+1) Dashboard risk scoring / risk factors
+2) Office Policies area (and templates tab) as “Missing”
+
+This must fit the existing UI/UX patterns already in Protocol4 (same cards, badges, risk factor list, tooltips, and empty states). Do NOT redesign.
+
+========================================
+A) Define the Minimum Policy Set (Dental Office Baseline)
+========================================
+Create a canonical list of minimum policies (keys + display names) in code as a config constant.
+
+HIPAA (minimum baseline):
+- HIPAA Privacy Policy
+- HIPAA Security Policy
+- Workforce Security & Access Control Policy
+- Incident Response / Breach Notification Policy
+- Sanctions Policy
+- Data Backup & Disaster Recovery Policy
+- Business Associate (BAA) Process Policy
+
+OSHA (minimum baseline):
+- Exposure Control Plan (Bloodborne Pathogens)  [MANDATORY]
+- Hazard Communication Program
+- Infection Control / PPE Policy
+- OSHA Training Policy
+- Emergency Action Plan
+
+Represent each policy requirement as:
+- key (string id, e.g. HIPAA_PRIVACY)
+- title
+- framework: HIPAA or OSHA
+- severityWeight (for scoring)
+- required = true
+- helpfulDescription (1 sentence)
+- remediationSteps (short bullet list)
+- “suggestedTemplateAvailable” boolean (if you ship templates)
+
+========================================
+B) Map Tenant Office Policies to Requirements
+========================================
+We need a reliable way to determine if a tenant has satisfied each requirement.
+
+Add a field to Office Policies (tenant ComplianceDocument):
+- requirementKey: string nullable (must match one of the minimum requirement keys)
+Admins can set this when creating/importing a policy, and templates should set it automatically.
+
+Rules:
+- A requirement is “Satisfied” only if there is at least one Office Policy with:
+  - requirementKey == that requirement AND
+  - status == PUBLISHED (and has a published version)
+- DRAFT does not satisfy.
+
+When importing from templates:
+- If the template is for a minimum requirement, automatically set requirementKey.
+
+========================================
+C) Missing Policy Detection Service
+========================================
+Create a helper/service that returns:
+- requiredPoliciesTotal
+- requiredPoliciesSatisfiedCount
+- missingPolicies[] (each with key, title, framework, severityWeight, remediationSteps)
+- satisfiedPolicies[] (same shape)
+- missingHipaaCount, missingOshaCount
+- policiesCoveragePercent = satisfiedCount / total * 100
+
+This should be computed per org and used by:
+- Dashboard
+- Office Policies page
+
+========================================
+D) Dashboard Updates (Risk + Score)
+========================================
+1) Risk Factor Item(s)
+If any minimum policies are missing:
+- Add a prominent Risk Factor entry in the existing “Risk Factors/Fix First” section:
+  Title: “Missing Required Policies”
+  Description: “X of Y minimum HIPAA/OSHA policies are missing or not published.”
+  Severity:
+    - CRITICAL if Exposure Control Plan is missing
+    - HIGH if 3+ missing
+    - MEDIUM otherwise
+- Include tooltip (“How to fix”) consistent with existing tooltips:
+  - “Go to Compliance Documents → Office Policies”
+  - “Import from Templates or upload your policy”
+  - “Publish the policy”
+  - “Assign acknowledgements to Entire Office”
+- Add CTA button “Fix Now” linking to /app/policies (Office Policies tab) and optionally opening the “Import from Templates” flow.
+
+2) Risk Score / Readiness Integration
+- Add a “Minimum Policies Present” scoring category to readiness.
+- Penalize missing policies:
+  - If requiredPoliciesSatisfiedCount == 0 => large penalty
+  - If some missing => proportional penalty
+- CRITICAL rule: missing OSHA Exposure Control Plan should heavily reduce readiness / elevate exposure.
+
+3) Dashboard KPI
+Add a KPI line/tile consistent with current summary cards:
+- “Required Policies: X/Y Published”
+- “Policies Coverage: Z%”
+
+========================================
+E) Office Policies UI Updates (Missing Indicators)
+========================================
+In /app/policies (Office Policies tab):
+1) Add a “Minimum Policies Checklist” section (small card at top or within existing layout)
+- List HIPAA and OSHA minimum policies with status badges:
+  - “Published” (green)
+  - “Draft” (yellow, does not satisfy)
+  - “Missing” (red)
+- Each missing item should have:
+  - a small tooltip/expand area “Why this matters”
+  - a button “Create from Template” (if templates exist) OR “Upload Policy”
+
+2) When creating a new Office Policy:
+- Add a dropdown/select “This policy satisfies (optional)” with the requirement keys.
+- If they choose one, set requirementKey.
+
+3) When importing templates:
+- Ensure templates for minimum policies carry requirementKey so the office policy copy is auto-mapped.
+
+========================================
+F) Policy Templates Tab Updates (Show Missing)
+========================================
+In the tenant “Policy Templates” tab:
+- For each minimum policy template, show:
+  - badge “Already Added” if tenant has a published policy satisfying that requirement
+  - badge “Missing” if tenant does not
+  - badge “Draft Exists” if tenant has a draft mapped to that requirement
+- Add quick action:
+  - “Import Template” if missing
+  - “View Office Policy” if already added
+- Keep the disclaimer visible:
+  “Templates are provided for convenience and must be reviewed and customized for your practice.”
+
+========================================
+G) Assignment Enhancements (Must remain compatible)
+========================================
+Keep existing assignment flows, and ensure that after a missing policy is added and PUBLISHED:
+- the missing checklist updates
+- the dashboard risk factor updates
+- readiness score updates
+
+(Policies acknowledge coverage is separate; do not remove that logic.)
+
+===============
