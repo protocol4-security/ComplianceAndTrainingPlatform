@@ -897,12 +897,9 @@ async function backfillEvidenceGuidance() {
 
 async function seedPolicyTemplates() {
   const existing = await storage.getAllPolicyTemplates();
-  if (existing.length > 0) {
-    console.log("Policy templates already exist, skipping...");
-    return;
-  }
+  const existingCategories = new Set(existing.map(t => t.category));
 
-  console.log("Seeding policy templates...");
+  console.log("Checking policy templates...");
 
   const templates: { title: string; category: string; description: string; body: string; requirementKey?: string }[] = [
     {
@@ -1250,9 +1247,276 @@ Standard precautions are applied to all patient care activities at {{practice_ad
 ### Training
 All workforce members of {{practice_name}} receive infection control training at hire and annually. Training includes hand hygiene, PPE use, instrument processing, and exposure management. Contact {{practice_email}} or {{practice_phone}} for questions. Reviewed {{year}}.`,
     },
+    {
+      title: "OSHA Training Policy",
+      category: "OSHA_TRAINING",
+      requirementKey: "OSHA_TRAINING",
+      description: "Annual OSHA training requirements and documentation procedures for dental practice workforce members.",
+      body: `## OSHA Training Policy
+
+### Purpose
+This policy establishes the requirements for Occupational Safety and Health Administration (OSHA) training at {{practice_name}}. All workforce members must complete required training to ensure a safe work environment. Effective {{date}}.
+
+### Scope
+This policy applies to all employees, contractors, and volunteers at {{practice_name}} located at {{practice_address}} who may be exposed to occupational hazards in the dental practice setting.
+
+### Required Training Topics
+All workforce members must complete training on the following topics:
+- Bloodborne Pathogens (BBP) Standard (29 CFR 1910.1030)
+- Hazard Communication (HazCom/GHS) Standard (29 CFR 1910.1200)
+- Personal Protective Equipment (PPE) usage and selection
+- Infection control and sterilization procedures
+- Ergonomics and musculoskeletal disorder prevention
+- Fire safety and emergency evacuation procedures
+
+### Training Schedule
+- **New Hires**: Must complete all required OSHA training within 10 business days of hire, before performing clinical duties
+- **Annual Refresher**: All staff must complete annual refresher training by December 31 of each calendar year
+- **Updates**: Additional training is provided within 30 days when new hazards, procedures, or regulations are introduced
+
+### Training Methods
+Training may be delivered through:
+- In-person instruction by qualified trainers
+- Online modules through the {{practice_name}} compliance platform
+- Hands-on demonstrations for PPE and equipment
+- Combination of methods as appropriate
+
+### Documentation
+All training completion records are maintained in the compliance management system. Records include employee name, training date, topic, trainer name, and acknowledgment signature. Records are retained for a minimum of 3 years per OSHA requirements.
+
+### Non-Compliance
+Failure to complete required training by the deadline may result in suspension of clinical duties until training is completed. Repeated non-compliance may result in disciplinary action per the Workforce Sanctions Policy.
+
+### Questions
+Contact the compliance officer or office manager at {{practice_phone}} or {{practice_email}} with questions about training requirements. Reviewed {{year}}.`,
+    },
+    {
+      title: "Emergency Action Plan",
+      category: "EMERGENCY_ACTION_PLAN",
+      requirementKey: "EMERGENCY_ACTION_PLAN",
+      description: "Emergency preparedness and response procedures including evacuation, severe weather, and medical emergencies for dental practices.",
+      body: `## Emergency Action Plan
+
+### Purpose
+This plan establishes procedures for {{practice_name}} to protect employees, patients, and visitors during emergency situations. All workforce members must be familiar with these procedures. Effective {{date}}.
+
+### Scope
+This plan applies to all personnel and visitors at {{practice_name}} located at {{practice_address}}.
+
+### Emergency Contacts
+- Practice Emergency Line: {{practice_phone}}
+- Local Emergency Services: 911
+- Fire Department: Contact local non-emergency line for your jurisdiction
+- Poison Control: 1-800-222-1222
+
+### Fire Emergency
+1. Activate the nearest fire alarm pull station
+2. Call 911 immediately
+3. Use the R.A.C.E. protocol: Rescue, Alarm, Contain, Extinguish/Evacuate
+4. Evacuate patients and staff via designated exit routes
+5. Assemble at the designated meeting point outside the building
+6. Account for all staff and patients using the emergency roster
+
+### Medical Emergency
+1. Call 911 for life-threatening emergencies
+2. Designate one staff member to meet emergency responders at the entrance
+3. Administer basic first aid or CPR as trained
+4. Retrieve the emergency medical kit and AED if needed
+5. Document the incident using the Incident Report Form
+
+### Severe Weather
+1. Monitor weather alerts through the designated notification system
+2. Move patients and staff to interior rooms away from windows
+3. If tornado warning is issued, shelter in the lowest interior area
+4. Do not evacuate during active severe weather warnings
+
+### Power Failure
+1. Ensure emergency lighting is operational
+2. Safely stop any active dental procedures
+3. Secure all patient records and electronic systems
+4. Contact the utility provider to report the outage
+
+### Evacuation Procedures
+- Primary and secondary evacuation routes are posted at each operatory and hallway
+- Staff assigned to assist patients with mobility limitations are designated quarterly
+- Evacuation drills are conducted at least twice annually
+
+### Training
+All employees receive emergency action plan training at hire and annually. Drills are documented and reviewed for improvement opportunities. Contact {{practice_email}} for questions. Reviewed {{year}}.`,
+    },
+    {
+      title: "Workforce Security & Access Control Policy",
+      category: "WORKFORCE_SECURITY",
+      requirementKey: "WORKFORCE_SECURITY",
+      description: "Access controls, workforce clearance procedures, and termination protocols for safeguarding ePHI in dental practices.",
+      body: `## Workforce Security & Access Control Policy
+
+### Purpose
+This policy establishes workforce security measures and access controls to protect electronic Protected Health Information (ePHI) at {{practice_name}}, in compliance with HIPAA Security Rule requirements (45 CFR 164.308(a)(3) and 164.312(a)). Effective {{date}}.
+
+### Scope
+This policy applies to all workforce members, contractors, and business associates who access information systems containing ePHI at {{practice_name}} located at {{practice_address}}.
+
+### Workforce Clearance
+- All workforce members undergo background verification before being granted access to ePHI systems
+- Access authorization is based on job role and the minimum necessary standard
+- The compliance officer or office manager maintains a current list of authorized users and their access levels
+
+### Access Authorization
+Access to ePHI is granted based on the following role categories:
+- **Clinical Staff**: Access to patient records, treatment plans, and clinical documentation
+- **Administrative Staff**: Access to scheduling, billing, and insurance information
+- **Management**: Full system access including reports, audits, and configuration
+- **Temporary/Contract Workers**: Limited access specific to their assignment, with defined start and end dates
+
+### Unique User Identification
+- Every workforce member is assigned a unique user ID for system access
+- Sharing of login credentials is strictly prohibited
+- Generic or shared accounts are not permitted for accessing ePHI
+
+### Access Modifications
+- Access levels are reviewed when an employee changes roles or responsibilities
+- Supervisors must submit access change requests within 5 business days of role changes
+- All access modifications are documented in the audit log
+
+### Termination Procedures
+Upon workforce member separation (voluntary or involuntary):
+1. System access is disabled within 4 hours of separation notification
+2. All practice-owned devices, keys, badges, and access cards are collected
+3. Remote access credentials are revoked immediately
+4. The terminated user's access log is reviewed for any anomalies in the final 30 days
+
+### Physical Access Controls
+- Server rooms and network equipment areas are locked and access-restricted
+- Visitor access to clinical areas requires sign-in and escort
+- Workstation screens auto-lock after 5 minutes of inactivity
+
+### Audit & Review
+Access logs are reviewed monthly. A comprehensive access audit is performed annually. Report concerns to {{practice_phone}} or {{practice_email}}. Reviewed {{year}}.`,
+    },
+    {
+      title: "Data Backup & Disaster Recovery Policy",
+      category: "DATA_BACKUP_DR",
+      requirementKey: "DATA_BACKUP_DR",
+      description: "Data backup schedules, disaster recovery procedures, and business continuity planning for dental practice information systems.",
+      body: `## Data Backup & Disaster Recovery Policy
+
+### Purpose
+This policy establishes data backup procedures and disaster recovery plans for {{practice_name}} to ensure the availability and integrity of electronic Protected Health Information (ePHI) and critical business systems, in compliance with HIPAA Security Rule (45 CFR 164.308(a)(7)). Effective {{date}}.
+
+### Scope
+This policy covers all electronic systems, applications, and data at {{practice_name}} located at {{practice_address}}, including patient management systems, billing systems, imaging databases, and compliance records.
+
+### Backup Schedule
+- **Daily Incremental Backups**: Performed automatically every night at a scheduled time for all critical systems
+- **Weekly Full Backups**: A complete system backup is performed every weekend
+- **Monthly Archive**: Monthly backup snapshots are retained for 12 months
+- **Annual Archive**: End-of-year backups are retained for a minimum of 7 years per HIPAA requirements
+
+### Backup Storage
+- Backups are encrypted using AES-256 encryption before storage
+- Primary backup copies are stored in a secure offsite or cloud location
+- A secondary backup copy is maintained at a geographically separate facility
+- Backup media containing ePHI is handled with the same security controls as live data
+
+### Backup Verification
+- Automated backup completion reports are reviewed daily by the designated IT contact
+- Backup integrity tests (test restores) are performed monthly on a sample of data
+- Full disaster recovery tests are conducted at least annually
+
+### Disaster Recovery Procedures
+In the event of a system failure, natural disaster, or data loss:
+1. Assess the scope and impact of the incident
+2. Notify the practice owner and compliance officer immediately at {{practice_phone}}
+3. Activate the disaster recovery plan and notify affected staff
+4. Restore critical systems from the most recent verified backup
+5. Prioritize systems in this order: patient scheduling, clinical records, billing, email
+6. Target recovery time: critical systems within 4 hours, all systems within 24 hours
+
+### Business Continuity
+- Paper-based backup procedures are maintained for scheduling and patient intake
+- Emergency contact lists for all staff, vendors, and IT support are updated quarterly
+- Alternative communication methods are established if email/phone systems are affected
+
+### Roles & Responsibilities
+- **Practice Owner/Manager**: Approves disaster recovery plan, authorizes recovery spending
+- **IT Contact/Vendor**: Executes backups, performs restores, maintains recovery infrastructure
+- **Compliance Officer**: Ensures backup procedures meet HIPAA requirements, reviews audit logs
+
+### Incident Documentation
+All backup failures, recovery events, and test results are documented and retained for a minimum of 6 years. Contact {{practice_email}} for questions. Reviewed {{year}}.`,
+    },
+    {
+      title: "Business Associate (BAA) Process Policy",
+      category: "BAA_PROCESS",
+      requirementKey: "BAA_PROCESS",
+      description: "Procedures for identifying vendors who handle PHI and ensuring Business Associate Agreements are executed and maintained.",
+      body: `## Business Associate (BAA) Process Policy
+
+### Purpose
+This policy establishes procedures for {{practice_name}} to identify, evaluate, and manage business associates who create, receive, maintain, or transmit Protected Health Information (PHI) on behalf of the practice, in compliance with HIPAA (45 CFR 164.502(e) and 164.504(e)). Effective {{date}}.
+
+### Scope
+This policy applies to all vendors, contractors, subcontractors, and service providers engaged by {{practice_name}} at {{practice_address}} who may access, handle, store, or process PHI in any form.
+
+### Definition of Business Associate
+A Business Associate is any person or entity that performs functions or activities on behalf of {{practice_name}} that involve the use or disclosure of PHI. Common examples include:
+- IT service providers and cloud hosting companies
+- Billing and coding services
+- Dental laboratories
+- Shredding and document destruction companies
+- Accounting firms with access to patient billing records
+- Practice management software vendors
+- Claims clearinghouses and electronic health record providers
+
+### BAA Requirement
+A signed Business Associate Agreement must be in place before any vendor is granted access to PHI. No PHI may be shared with any vendor without an executed BAA.
+
+### BAA Execution Process
+1. **Vendor Identification**: The office manager or compliance officer identifies vendors who may access PHI
+2. **Risk Assessment**: Each potential business associate is evaluated for security practices and HIPAA compliance
+3. **Agreement Drafting**: The BAA template is customized to reflect the specific services and PHI access involved
+4. **Legal Review**: BAAs are reviewed by legal counsel when the arrangement involves significant PHI access
+5. **Execution**: Both parties sign the BAA before PHI access begins
+6. **Filing**: Executed BAAs are stored in the compliance document management system
+
+### Required BAA Provisions
+Each BAA must include:
+- Permitted and required uses of PHI
+- Agreement not to use or disclose PHI beyond the contract terms
+- Appropriate safeguards to prevent unauthorized use or disclosure
+- Breach notification obligations and timelines
+- Requirements for return or destruction of PHI upon termination
+- Subcontractor compliance requirements
+
+### BAA Inventory & Review
+- A master inventory of all active BAAs is maintained and reviewed annually
+- BAAs are renewed or updated when services change, at least every 2 years
+- Expired or terminated BAAs trigger verification that PHI has been returned or destroyed
+
+### Vendor Non-Compliance
+If a business associate is found to be non-compliant with the BAA:
+1. Document the violation and notify the business associate in writing
+2. Establish a corrective action plan with a defined timeline
+3. If non-compliance is not corrected, terminate the BAA and report as required
+4. Assess whether a breach has occurred and follow the Incident Response Procedure
+
+### Termination
+Upon termination of a business associate relationship:
+- The vendor must return or destroy all PHI within 30 days
+- Confirmation of PHI destruction is obtained in writing
+- The BAA inventory is updated to reflect the termination
+
+### Questions
+Contact the compliance officer at {{practice_phone}} or {{practice_email}} for questions about BAA requirements. Reviewed {{year}}.`,
+    },
   ];
 
+  let seededCount = 0;
   for (const t of templates) {
+    if (existingCategories.has(t.category)) {
+      continue;
+    }
     const template = await storage.createPolicyTemplate({
       title: t.title,
       category: t.category,
@@ -1265,9 +1529,14 @@ All workforce members of {{practice_name}} receive infection control training at
       versionNumber: 1,
       bodyMarkdown: t.body,
     });
+    seededCount++;
   }
 
-  console.log(`Seeded ${templates.length} policy templates with initial versions.`);
+  if (seededCount > 0) {
+    console.log(`Seeded ${seededCount} new policy templates with initial versions.`);
+  } else {
+    console.log("All policy templates already exist.");
+  }
 }
 
 export async function seedDatabase() {
