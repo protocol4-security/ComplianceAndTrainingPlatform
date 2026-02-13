@@ -2227,10 +2227,120 @@ OVERALL STATUS: COMPLIANT - No deficiencies noted.`,
   console.log(`Seeded ${evidenceFiles.length} evidence files for compliant org.`);
 }
 
+async function seedCompliantOrgDocuments(orgId: string, ownerId: string, allStaffIds: string[]) {
+  const existingDocs = await storage.getComplianceDocsByOrg(orgId);
+  const existingCategories = new Set(existingDocs.map(d => d.category));
+
+  const templates = await storage.getAllPolicyTemplates();
+  const publishedAt = new Date();
+  publishedAt.setDate(publishedAt.getDate() - 30);
+  const ackDate = new Date();
+  ackDate.setDate(ackDate.getDate() - 14);
+
+  let docsCreated = 0;
+
+  for (const template of templates) {
+    if (existingCategories.has(template.category)) {
+      continue;
+    }
+
+    const templateVersions = await storage.getPolicyTemplateVersions(template.id);
+    const latestVersion = templateVersions.length > 0
+      ? templateVersions.reduce((a: any, b: any) => a.versionNumber > b.versionNumber ? a : b)
+      : null;
+
+    const doc = await storage.createComplianceDoc({
+      orgId,
+      title: template.title,
+      category: template.category,
+      description: template.description || null,
+      requirementKey: template.requirementKey || null,
+      status: "PUBLISHED",
+      sourceTemplateId: template.id,
+      requireAnnualAck: true,
+      assignOnHire: true,
+      createdByUserId: ownerId,
+    });
+
+    await storage.createComplianceDocVersion({
+      documentId: doc.id,
+      versionNumber: 1,
+      bodyMarkdown: latestVersion?.bodyMarkdown || `## ${template.title}\n\nPolicy content imported from template.`,
+      publishedAt,
+      createdByUserId: ownerId,
+    });
+
+    existingCategories.add(template.category);
+    docsCreated++;
+  }
+
+  if (docsCreated > 0) {
+    console.log(`Created ${docsCreated} compliance documents for compliant org.`);
+  }
+
+  const allDocs = await storage.getComplianceDocsByOrg(orgId);
+  const publishedDocs = allDocs.filter(d => d.status === "PUBLISHED");
+
+  let assignmentsCreated = 0;
+  let acksCreated = 0;
+
+  for (const doc of publishedDocs) {
+    const versions = await storage.getComplianceDocVersionsByDoc(doc.id);
+    const latestVer = versions.length > 0
+      ? versions.reduce((a: any, b: any) => a.versionNumber > b.versionNumber ? a : b)
+      : null;
+    if (!latestVer) continue;
+
+    for (const userId of allStaffIds) {
+      const existingAssignment = await storage.getDocAckAssignmentByUserAndVersion(userId, latestVer.id);
+      if (existingAssignment) {
+        if (existingAssignment.status !== "ACKNOWLEDGED") {
+          await storage.updateDocAckAssignment(existingAssignment.id, { status: "ACKNOWLEDGED" });
+        }
+        const existingAck = await storage.getDocAcknowledgementByUserAndVersion(userId, latestVer.id);
+        if (!existingAck) {
+          await storage.createDocAcknowledgement({
+            orgId,
+            documentVersionId: latestVer.id,
+            userId,
+          });
+          acksCreated++;
+        }
+        continue;
+      }
+
+      const assignment = await storage.createDocAckAssignment({
+        orgId,
+        documentVersionId: latestVer.id,
+        assignedToUserId: userId,
+        assignedByUserId: ownerId,
+        status: "ACKNOWLEDGED",
+      });
+      assignmentsCreated++;
+
+      await storage.createDocAcknowledgement({
+        orgId,
+        documentVersionId: latestVer.id,
+        userId,
+      });
+      acksCreated++;
+    }
+  }
+
+  if (assignmentsCreated > 0 || acksCreated > 0) {
+    console.log(`Compliant org docs: ${assignmentsCreated} assignments created, ${acksCreated} acknowledgements created.`);
+  } else {
+    console.log("Compliant org documents and acknowledgements already complete.");
+  }
+}
+
 async function seedCompliantOrg() {
   const compliantEmail = "compliant@protocol4.com";
   const existing = await storage.getUserByEmail(compliantEmail);
   if (existing) {
+    const orgUsers = await db.select().from(users).where(eq(users.orgId, existing.orgId));
+    const allStaffIds = orgUsers.map(u => u.id);
+    await seedCompliantOrgDocuments(existing.orgId, existing.id, allStaffIds);
     await seedCompliantOrgEvidence(existing);
     console.log("Compliant demo org already exists, skipping...");
     return;
@@ -2370,6 +2480,8 @@ async function seedCompliantOrg() {
       } as any);
     }
   }
+
+  await seedCompliantOrgDocuments(org.id, owner.id, allStaff.map(s => s.id));
 
   await seedCompliantOrgEvidence(owner);
 

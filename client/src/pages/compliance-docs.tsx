@@ -46,6 +46,7 @@ import { queryClient, apiRequest } from "@/lib/queryClient";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
+import { MINIMUM_REQUIRED_POLICIES } from "@shared/policy-requirements";
 
 const CATEGORIES = [
   { value: "HIPAA_PRIVACY", label: "HIPAA - Privacy Policy" },
@@ -64,8 +65,16 @@ const CATEGORIES = [
   { value: "OTHER", label: "Other" },
 ] as const;
 
+const REQUIRED_KEYS = new Set(MINIMUM_REQUIRED_POLICIES.map(p => p.key));
+
 function getCategoryLabel(category: string) {
   return CATEGORIES.find((c) => c.value === category)?.label || category;
+}
+
+function isRequiredPolicy(requirementKey: string | null | undefined, category: string) {
+  if (requirementKey && REQUIRED_KEYS.has(requirementKey)) return true;
+  if (REQUIRED_KEYS.has(category)) return true;
+  return false;
 }
 
 function statusBadge(status: string) {
@@ -88,6 +97,7 @@ interface ComplianceDoc {
   title: string;
   category: string;
   description: string | null;
+  requirementKey: string | null;
   status: string;
   sourceTemplateId: string | null;
   createdAt: string;
@@ -285,6 +295,11 @@ export default function ComplianceDocsPage() {
                               <Badge variant="outline" data-testid={`badge-category-${doc.id}`}>
                                 {getCategoryLabel(doc.category)}
                               </Badge>
+                              {isRequiredPolicy(doc.requirementKey, doc.category) && (
+                                <Badge variant="secondary" className="text-xs no-default-hover-elevate no-default-active-elevate" data-testid={`badge-required-${doc.id}`}>
+                                  Required
+                                </Badge>
+                              )}
                             </div>
                             {doc.description && (
                               <p className="text-sm text-muted-foreground truncate mt-0.5">
