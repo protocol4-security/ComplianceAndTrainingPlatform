@@ -347,7 +347,7 @@ export default function StaffDetailPage() {
         </CardContent>
       </Card>
 
-      <div className="grid gap-4 sm:grid-cols-3">
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Card>
           <CardContent className="flex items-center gap-3 p-4">
             <div className="flex h-10 w-10 items-center justify-center rounded-md bg-primary/10">
@@ -378,6 +378,19 @@ export default function StaffDetailPage() {
             <div>
               <p className="text-2xl font-bold" data-testid="text-certificate-count">{data.certificates.length}</p>
               <p className="text-xs text-muted-foreground">Certificates</p>
+            </div>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardContent className="flex items-center gap-3 p-4">
+            <div className="flex h-10 w-10 items-center justify-center rounded-md bg-blue-100 dark:bg-blue-950">
+              <FileText className="h-5 w-5 text-blue-600 dark:text-blue-400" />
+            </div>
+            <div>
+              <p className="text-2xl font-bold" data-testid="text-doc-ack-count">
+                {docAssignments ? `${docAssignments.filter((a: any) => a.status === "ACKNOWLEDGED").length}/${docAssignments.length}` : "0/0"}
+              </p>
+              <p className="text-xs text-muted-foreground">Docs Acknowledged</p>
             </div>
           </CardContent>
         </Card>
