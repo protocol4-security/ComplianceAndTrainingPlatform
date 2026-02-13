@@ -116,7 +116,7 @@ function OwnerRoute({ component: Component }: { component: React.ComponentType<a
 
   if (isLoading) return <LoadingSkeleton />;
   if (!user) return <Redirect to="/login" />;
-  if (user.role !== "OWNER") return <Redirect to="/app" />;
+  if (user.role !== "OWNER" && user.role !== "OFFICE_ADMIN") return <Redirect to="/app" />;
 
   return (
     <AppLayout>

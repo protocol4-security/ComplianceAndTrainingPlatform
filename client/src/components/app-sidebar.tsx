@@ -59,7 +59,7 @@ const complianceNav = [
 
 const settingsNav = [
   { title: "Settings", url: "/app/settings", icon: Settings, testId: "link-settings" },
-  { title: "Billing", url: "/app/billing", icon: CreditCard, testId: "link-billing", ownerOnly: true },
+  { title: "Billing", url: "/app/billing", icon: CreditCard, testId: "link-billing", billingAccess: true },
 ];
 
 export function AppSidebar() {
@@ -151,7 +151,7 @@ export function AppSidebar() {
           <SidebarGroupContent>
             <SidebarMenu>
               {settingsNav.map((item) => {
-                if ((item as any).ownerOnly && user?.role !== "OWNER") return null;
+                if ((item as any).billingAccess && user?.role !== "OWNER" && user?.role !== "OFFICE_ADMIN") return null;
                 return (
                   <SidebarMenuItem key={item.title}>
                     <SidebarMenuButton asChild isActive={isActive(item.url)}>
