@@ -1,4 +1,4 @@
-import { useMemo, useState, useEffect } from "react";
+import { useMemo, useState, useEffect, useRef } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useParams, useLocation } from "wouter";
 import { useForm } from "react-hook-form";
@@ -18,11 +18,12 @@ import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "
 import {
   ArrowLeft, Mail, Briefcase, CalendarDays, Award,
   BookOpen, CheckCircle, Clock, Pencil, KeyRound,
-  UserX, UserCheck, Loader2, AlertTriangle, Plus, FileText,
+  UserX, UserCheck, Loader2, AlertTriangle, Plus, FileText, Printer,
 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest } from "@/lib/queryClient";
 import type { User, Certificate, ModuleTemplate } from "@shared/schema";
+import logoImg from "@assets/Transparent_Logo_1770822581443.png";
 
 interface JobFunctionItem {
   id: string;
@@ -33,6 +34,8 @@ interface JobFunctionItem {
 interface EnrichedCertificate extends Certificate {
   moduleName: string;
   moduleTrack: string;
+  userName: string;
+  orgName: string;
 }
 
 interface StaffAssignment {
@@ -77,6 +80,65 @@ export default function StaffDetailPage() {
   const [assignDueDate, setAssignDueDate] = useState("");
   const [deletingAssignmentId, setDeletingAssignmentId] = useState<string | null>(null);
   const [confirmUnassign, setConfirmUnassign] = useState<{ assignmentId: string; moduleTitle: string } | null>(null);
+  const [printCert, setPrintCert] = useState<EnrichedCertificate | null>(null);
+  const printRef = useRef<HTMLDivElement>(null);
+  const [logoDataUrl, setLogoDataUrl] = useState<string>("");
+
+  useEffect(() => {
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+    img.onload = () => {
+      const canvas = document.createElement("canvas");
+      canvas.width = img.naturalWidth;
+      canvas.height = img.naturalHeight;
+      const ctx = canvas.getContext("2d");
+      if (ctx) {
+        ctx.drawImage(img, 0, 0);
+        setLogoDataUrl(canvas.toDataURL("image/png"));
+      }
+    };
+    img.src = logoImg;
+  }, []);
+
+  const handlePrintCert = () => {
+    const printContent = printRef.current;
+    if (!printContent) return;
+    const printWindow = window.open("", "_blank");
+    if (!printWindow) return;
+    printWindow.document.write(`
+      <!DOCTYPE html>
+      <html>
+      <head>
+        <title>Certificate - ${printCert?.certificateNumber}</title>
+        <style>
+          @page { size: landscape; margin: 0.5in; }
+          body { font-family: 'Georgia', 'Times New Roman', serif; margin: 0; padding: 0; }
+          .certificate { border: 3px solid #1a365d; padding: 48px; text-align: center; max-width: 900px; margin: 0 auto; position: relative; }
+          .certificate::before { content: ''; position: absolute; top: 8px; left: 8px; right: 8px; bottom: 8px; border: 1px solid #2d5899; pointer-events: none; }
+          .title { font-size: 32px; color: #1a365d; margin-bottom: 8px; font-weight: bold; letter-spacing: 2px; }
+          .subtitle { font-size: 16px; color: #4a5568; margin-bottom: 32px; text-transform: uppercase; letter-spacing: 3px; }
+          .presented { font-size: 14px; color: #718096; margin-bottom: 8px; }
+          .name { font-size: 28px; font-weight: bold; color: #1a365d; margin-bottom: 24px; border-bottom: 2px solid #2d5899; display: inline-block; padding: 0 32px 4px; }
+          .course-label { font-size: 14px; color: #718096; margin-bottom: 4px; }
+          .course { font-size: 20px; color: #2d3748; margin-bottom: 8px; font-weight: 600; }
+          .org { font-size: 16px; color: #2d3748; margin-bottom: 24px; }
+          .footer { display: flex; justify-content: space-between; margin-top: 40px; padding: 0 40px; }
+          .footer-item { text-align: center; }
+          .footer-label { font-size: 11px; color: #a0aec0; text-transform: uppercase; letter-spacing: 1px; }
+          .footer-value { font-size: 13px; color: #4a5568; margin-top: 4px; }
+          .logo { display: flex; align-items: center; justify-content: center; gap: 10px; margin-bottom: 16px; }
+          .logo img { height: 40px; width: 40px; object-fit: contain; }
+          .logo span { font-size: 18px; color: #1a365d; font-weight: bold; }
+        </style>
+      </head>
+      <body>
+        ${printContent.innerHTML}
+        <script>window.onload = function() { window.print(); window.close(); }<\/script>
+      </body>
+      </html>
+    `);
+    printWindow.document.close();
+  };
 
   const { data, isLoading } = useQuery<StaffDetailData>({
     queryKey: ["/api/staff", staffId, "detail"],
@@ -599,9 +661,20 @@ export default function StaffDetailPage() {
                             {new Date(cert.issuedAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}
                           </span>
                         </div>
-                        <p className="mt-1 text-xs text-muted-foreground truncate" data-testid={`text-cert-number-${cert.id}`}>
-                          {cert.certificateNumber}
-                        </p>
+                        <div className="mt-2 flex items-center justify-between gap-2">
+                          <p className="text-xs text-muted-foreground truncate" data-testid={`text-cert-number-${cert.id}`}>
+                            {cert.certificateNumber}
+                          </p>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => setPrintCert(cert)}
+                            data-testid={`button-print-cert-${cert.id}`}
+                          >
+                            <Printer className="mr-1.5 h-3 w-3" />
+                            Print
+                          </Button>
+                        </div>
                       </div>
                     </CardContent>
                   </Card>
@@ -611,6 +684,70 @@ export default function StaffDetailPage() {
           ))
         )}
       </div>
+
+      <Dialog open={!!printCert} onOpenChange={(open) => { if (!open) setPrintCert(null); }}>
+        <DialogContent className="max-w-3xl">
+          <DialogHeader>
+            <DialogTitle>Certificate Preview</DialogTitle>
+            <DialogDescription>Preview and print this certificate of completion.</DialogDescription>
+          </DialogHeader>
+          {printCert && (
+            <>
+              <div ref={printRef}>
+                <div className="certificate" style={{ border: "3px solid #1a365d", padding: "48px", textAlign: "center", position: "relative" }}>
+                  <div style={{ position: "absolute", top: 8, left: 8, right: 8, bottom: 8, border: "1px solid #2d5899", pointerEvents: "none" }} />
+                  <div className="logo" style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 10, marginBottom: 16 }}>
+                    <img src={logoDataUrl || logoImg} alt="Protocol4" style={{ height: 40, width: 40, objectFit: "contain" }} />
+                    <span style={{ fontSize: 18, color: "#1a365d", fontWeight: "bold" }}>Protocol4 Compliance</span>
+                  </div>
+                  <div className="title" style={{ fontSize: 32, color: "#1a365d", marginBottom: 8, fontWeight: "bold", letterSpacing: 2 }}>
+                    Certificate of Completion
+                  </div>
+                  <div className="subtitle" style={{ fontSize: 16, color: "#4a5568", marginBottom: 32, textTransform: "uppercase", letterSpacing: 3 }}>
+                    {printCert.moduleTrack} Training
+                  </div>
+                  <div className="presented" style={{ fontSize: 14, color: "#718096", marginBottom: 8 }}>
+                    This certifies that
+                  </div>
+                  <div className="name" style={{ fontSize: 28, fontWeight: "bold", color: "#1a365d", marginBottom: 24, borderBottom: "2px solid #2d5899", display: "inline-block", padding: "0 32px 4px" }}>
+                    {printCert.userName}
+                  </div>
+                  <div className="course-label" style={{ fontSize: 14, color: "#718096", marginBottom: 4 }}>
+                    has successfully completed the training course
+                  </div>
+                  <div className="course" style={{ fontSize: 20, color: "#2d3748", marginBottom: 8, fontWeight: 600 }}>
+                    {printCert.moduleName}
+                  </div>
+                  <div className="org" style={{ fontSize: 16, color: "#2d3748", marginBottom: 24 }}>
+                    {printCert.orgName}
+                  </div>
+                  <div className="footer" style={{ display: "flex", justifyContent: "space-between", marginTop: 40, padding: "0 40px" }}>
+                    <div style={{ textAlign: "center" }}>
+                      <div style={{ fontSize: 11, color: "#a0aec0", textTransform: "uppercase", letterSpacing: 1 }}>Date Issued</div>
+                      <div style={{ fontSize: 13, color: "#4a5568", marginTop: 4 }}>
+                        {new Date(printCert.issuedAt).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" })}
+                      </div>
+                    </div>
+                    <div style={{ textAlign: "center" }}>
+                      <div style={{ fontSize: 11, color: "#a0aec0", textTransform: "uppercase", letterSpacing: 1 }}>Certificate Number</div>
+                      <div style={{ fontSize: 13, color: "#4a5568", marginTop: 4 }}>{printCert.certificateNumber}</div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <Button variant="outline" onClick={() => setPrintCert(null)} data-testid="button-close-cert-print">
+                  Close
+                </Button>
+                <Button onClick={handlePrintCert} data-testid="button-confirm-cert-print">
+                  <Printer className="mr-2 h-4 w-4" />
+                  Print Certificate
+                </Button>
+              </div>
+            </>
+          )}
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={editOpen} onOpenChange={setEditOpen}>
         <DialogContent>

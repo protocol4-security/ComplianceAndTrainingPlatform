@@ -716,10 +716,13 @@ export async function registerRoutes(
     const moduleMap = Object.fromEntries(modules.map(m => [m.id, m]));
     const assignments = await storage.getAssignmentsByUser(req.params.id);
 
+    const org = await storage.getOrganization(user.orgId);
     const enrichedCerts = certs.map(c => ({
       ...c,
       moduleName: moduleMap[c.moduleTemplateId]?.title || "Unknown Module",
       moduleTrack: moduleMap[c.moduleTemplateId]?.track || "HIPAA",
+      userName: user.name,
+      orgName: org?.name || "",
     }));
 
     const enrichedAssignments = assignments.map(a => ({
