@@ -32,6 +32,7 @@ interface BulkUploadRow {
   name: string;
   email: string;
   jobFunction?: string;
+  hireDate?: string;
 }
 
 interface BulkUploadResult {
@@ -142,6 +143,7 @@ export default function StaffPage() {
       const nameIdx = header.findIndex(h => h === "name" || h === "full name" || h === "fullname");
       const emailIdx = header.findIndex(h => h === "email" || h === "email address");
       const jobIdx = header.findIndex(h => h === "job function" || h === "jobfunction" || h === "job" || h === "title" || h === "position");
+      const hireDateIdx = header.findIndex(h => h === "hire date" || h === "hiredate" || h === "start date" || h === "startdate" || h === "date hired");
       if (nameIdx === -1 || emailIdx === -1) {
         setCsvErrors(["CSV must have 'name' and 'email' columns"]);
         return;
@@ -155,6 +157,7 @@ export default function StaffPage() {
         const name = values[nameIdx]?.trim();
         const email = values[emailIdx]?.trim();
         const jobFunction = jobIdx >= 0 ? values[jobIdx]?.trim() : undefined;
+        const hireDateRaw = hireDateIdx >= 0 ? values[hireDateIdx]?.trim() : undefined;
 
         if (!name || !email) {
           errors.push(`Row ${i + 1}: Missing name or email`);
@@ -165,7 +168,18 @@ export default function StaffPage() {
           continue;
         }
 
-        rows.push({ name, email, jobFunction: jobFunction || undefined });
+        let hireDate: string | undefined;
+        if (hireDateRaw) {
+          const parsed = new Date(hireDateRaw);
+          if (!isNaN(parsed.getTime())) {
+            hireDate = parsed.toISOString().split("T")[0];
+          } else {
+            errors.push(`Row ${i + 1}: Invalid hire date "${hireDateRaw}"`);
+            continue;
+          }
+        }
+
+        rows.push({ name, email, jobFunction: jobFunction || undefined, hireDate });
       }
 
       setCsvRows(rows);
@@ -308,7 +322,7 @@ export default function StaffPage() {
                 <div className="rounded-md border border-dashed p-4 text-center">
                   <Upload className="mx-auto mb-2 h-8 w-8 text-muted-foreground opacity-50" />
                   <p className="mb-2 text-sm text-muted-foreground">
-                    CSV file with columns: <span className="font-medium">name</span>, <span className="font-medium">email</span>, <span className="font-medium">job function</span> (optional)
+                    CSV file with columns: <span className="font-medium">name</span>, <span className="font-medium">email</span>, <span className="font-medium">job function</span> (optional), <span className="font-medium">hire date</span> (optional)
                   </p>
                   <input
                     ref={fileInputRef}
@@ -344,6 +358,7 @@ export default function StaffPage() {
                             <TableHead>Name</TableHead>
                             <TableHead>Email</TableHead>
                             <TableHead>Job Function</TableHead>
+                            <TableHead>Hire Date</TableHead>
                           </TableRow>
                         </TableHeader>
                         <TableBody>
@@ -352,6 +367,7 @@ export default function StaffPage() {
                               <TableCell className="text-sm">{row.name}</TableCell>
                               <TableCell className="text-sm">{row.email}</TableCell>
                               <TableCell className="text-sm">{row.jobFunction || "-"}</TableCell>
+                              <TableCell className="text-sm">{row.hireDate || "-"}</TableCell>
                             </TableRow>
                           ))}
                         </TableBody>

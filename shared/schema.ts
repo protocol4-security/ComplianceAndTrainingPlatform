@@ -493,6 +493,7 @@ export const bulkUploadStaffSchema = z.object({
   name: z.string().min(1, "Name required"),
   email: z.string().email("Valid email required"),
   jobFunction: z.string().optional(),
+  hireDate: z.string().optional(),
 });
 
 export const createJobFunctionSchema = z.object({
