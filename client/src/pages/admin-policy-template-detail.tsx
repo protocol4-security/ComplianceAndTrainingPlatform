@@ -29,12 +29,17 @@ import { useToast } from "@/hooks/use-toast";
 const CATEGORIES = [
   { value: "HIPAA_PRIVACY", label: "HIPAA - Privacy Policy" },
   { value: "HIPAA_SECURITY", label: "HIPAA - Security Policy" },
+  { value: "WORKFORCE_SECURITY", label: "HIPAA - Workforce Security & Access Control" },
   { value: "INCIDENT_RESPONSE", label: "Incident Response" },
   { value: "SANCTIONS", label: "Sanctions Policy" },
+  { value: "DATA_BACKUP_DR", label: "Data Backup & Disaster Recovery" },
+  { value: "BAA_PROCESS", label: "Business Associate (BAA) Process" },
   { value: "AUP", label: "Acceptable Use Policy" },
   { value: "OSHA_EXPOSURE_CONTROL", label: "OSHA - Exposure Control" },
   { value: "OSHA_HAZCOM", label: "OSHA - Hazard Communication" },
   { value: "OSHA_INFECTION_CONTROL", label: "OSHA - Infection Control" },
+  { value: "OSHA_TRAINING", label: "OSHA - Training Policy" },
+  { value: "EMERGENCY_ACTION_PLAN", label: "Emergency Action Plan" },
   { value: "OTHER", label: "Other" },
 ] as const;
 
