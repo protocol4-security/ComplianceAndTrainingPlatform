@@ -2575,13 +2575,15 @@ export async function registerRoutes(
 
   app.post("/api/exports", requireRole("OWNER", "OFFICE_ADMIN", "COMPLIANCE_OFFICER"), async (req, res) => {
     try {
-      const { dateFrom, dateTo } = req.body;
+      const { dateFrom, dateTo, sections: rawSections } = req.body;
+      const defaultSections = ["trainingRecords", "complianceDocuments", "certificates", "staffRoster", "policies", "acknowledgmentLogs"];
+      const sections: string[] = Array.isArray(rawSections) && rawSections.length > 0 ? rawSections : defaultSections;
       const orgId = req.session.orgId!;
       const org = await storage.getOrganization(orgId);
       const staff = await storage.getUsersByOrg(orgId);
       const allModules = await storage.getAllModules();
-      const assignments = await storage.getAssignmentsByOrg(orgId);
-      const certificates = await storage.getCertificatesByOrg(orgId);
+      const assignments = sections.includes("trainingRecords") ? await storage.getAssignmentsByOrg(orgId) : [];
+      const certificates = sections.includes("certificates") ? await storage.getCertificatesByOrg(orgId) : [];
       const auditEvents = await storage.getAuditEventsByOrg(orgId);
       const dateFromParsed = dateFrom ? new Date(dateFrom) : undefined;
       const dateToParsed = dateTo ? new Date(dateTo) : undefined;
@@ -2589,15 +2591,16 @@ export async function registerRoutes(
         dateToParsed.setHours(23, 59, 59, 999);
       }
       const exportYear = dateFromParsed ? dateFromParsed.getFullYear() : new Date().getFullYear();
-      const allTaskInstances = await storage.getComplianceTaskInstancesByOrg(orgId);
+      const includeCompDocs = sections.includes("complianceDocuments");
+      const allTaskInstances = includeCompDocs ? await storage.getComplianceTaskInstancesByOrg(orgId) : [];
       const taskInstances = allTaskInstances.filter(ti => {
         if (dateFromParsed && ti.dueDate && new Date(ti.dueDate) < dateFromParsed) return false;
         if (dateToParsed && ti.dueDate && new Date(ti.dueDate) > dateToParsed) return false;
         if (!ti.dueDate && ti.year !== exportYear) return false;
         return true;
       });
-      const templates = await storage.getAllComplianceTaskTemplates();
-      const evidenceRecords = await storage.getEvidenceByOrg(orgId, dateFromParsed, dateToParsed);
+      const templates = includeCompDocs ? await storage.getAllComplianceTaskTemplates() : [];
+      const evidenceRecords = includeCompDocs ? await storage.getEvidenceByOrg(orgId, dateFromParsed, dateToParsed) : [];
 
       const checklistItemMap = new Map<string, string>();
       const evidenceTaskInstanceIds = [...new Set(evidenceRecords.map(e => e.taskInstanceId))];
@@ -2657,6 +2660,38 @@ export async function registerRoutes(
           const { buffer } = await downloadFromObjectStorage(ev.filePath);
           evidenceFiles.push({ buffer, archivePath: fullPath });
         }
+      }
+
+      let policiesText = "";
+      if (sections.includes("policies")) {
+        try {
+          const compDocs = await storage.getComplianceDocsByOrg(orgId);
+          const policiesData: string[] = ["OFFICE POLICIES", ""];
+          for (const doc of compDocs) {
+            const latestVer = await storage.getLatestComplianceDocVersion(doc.id);
+            policiesData.push(`Title: ${doc.title}`);
+            policiesData.push(`Category: ${doc.category}`);
+            policiesData.push(`Status: ${doc.status}`);
+            policiesData.push(`Latest Version: ${latestVer ? `v${latestVer.versionNumber}` : "N/A"}`);
+            policiesData.push("");
+          }
+          if (policiesData.length > 2) {
+            policiesText = policiesData.join("\n");
+          }
+        } catch (e) { /* policies table may not exist yet */ }
+      }
+
+      let acknowledgmentCsv = "";
+      if (sections.includes("acknowledgmentLogs")) {
+        try {
+          const acks = await storage.getDocAcknowledgementsByOrg(orgId);
+          if (acks.length > 0) {
+            acknowledgmentCsv = [
+              "User ID,Version ID,Acknowledged At",
+              ...acks.map(a => `"${a.userId}","${a.versionId}","${new Date(a.acknowledgedAt).toLocaleString()}"`)
+            ].join("\n");
+          }
+        } catch (e) { /* ack table may not exist yet */ }
       }
 
       const exportsDir = path.join(process.cwd(), "exports");
@@ -2730,34 +2765,50 @@ export async function registerRoutes(
 
         archive.append(summary, { name: "compliance_summary.txt" });
 
-        const staffCsv = [
-          "Name,Email,Role,Job Function,Hire Date,Active",
-          ...staff.map(s => `"${s.name}","${s.email}","${s.role}","${s.jobFunction || ""}","${s.hireDate ? new Date(s.hireDate).toLocaleDateString() : ""}","${s.isActive}"`)
-        ].join("\n");
-        archive.append(staffCsv, { name: "staff_roster.csv" });
+        if (sections.includes("staffRoster")) {
+          const staffCsv = [
+            "Name,Email,Role,Job Function,Hire Date,Active",
+            ...staff.map(s => `"${s.name}","${s.email}","${s.role}","${s.jobFunction || ""}","${s.hireDate ? new Date(s.hireDate).toLocaleDateString() : ""}","${s.isActive}"`)
+          ].join("\n");
+          archive.append(staffCsv, { name: "staff_roster.csv" });
+        }
 
-        const trainingCsv = [
-          "Staff Name,Module,Status,Due Date,Track",
-          ...assignments.map(a => {
-            const user = staff.find(s => s.id === a.userId);
-            const mod = allModules.find(m => m.id === a.moduleTemplateId);
-            return `"${user?.name || "Unknown"}","${mod?.title || "Unknown"}","${a.status}","${a.dueDate ? new Date(a.dueDate).toLocaleDateString() : ""}","${mod?.track || ""}"`;
-          })
-        ].join("\n");
-        archive.append(trainingCsv, { name: "training_records.csv" });
+        if (sections.includes("trainingRecords")) {
+          const trainingCsv = [
+            "Staff Name,Module,Status,Due Date,Track",
+            ...assignments.map(a => {
+              const user = staff.find(s => s.id === a.userId);
+              const mod = allModules.find(m => m.id === a.moduleTemplateId);
+              return `"${user?.name || "Unknown"}","${mod?.title || "Unknown"}","${a.status}","${a.dueDate ? new Date(a.dueDate).toLocaleDateString() : ""}","${mod?.track || ""}"`;
+            })
+          ].join("\n");
+          archive.append(trainingCsv, { name: "training_records.csv" });
+        }
 
-        const certsCsv = [
-          "Certificate Number,Staff Name,Module,Issued Date",
-          ...certificates.map(c => {
-            const user = staff.find(s => s.id === c.userId);
-            const mod = allModules.find(m => m.id === c.moduleTemplateId);
-            return `"${c.certificateNumber}","${user?.name || "Unknown"}","${mod?.title || "Unknown"}","${new Date(c.issuedAt).toLocaleDateString()}"`;
-          })
-        ].join("\n");
-        archive.append(certsCsv, { name: "certificates.csv" });
+        if (sections.includes("certificates")) {
+          const certsCsv = [
+            "Certificate Number,Staff Name,Module,Issued Date",
+            ...certificates.map(c => {
+              const user = staff.find(s => s.id === c.userId);
+              const mod = allModules.find(m => m.id === c.moduleTemplateId);
+              return `"${c.certificateNumber}","${user?.name || "Unknown"}","${mod?.title || "Unknown"}","${new Date(c.issuedAt).toLocaleDateString()}"`;
+            })
+          ].join("\n");
+          archive.append(certsCsv, { name: "certificates.csv" });
+        }
 
-        for (const ef of evidenceFiles) {
-          archive.append(ef.buffer, { name: ef.archivePath });
+        if (includeCompDocs) {
+          for (const ef of evidenceFiles) {
+            archive.append(ef.buffer, { name: ef.archivePath });
+          }
+        }
+
+        if (policiesText) {
+          archive.append(policiesText, { name: "policies.txt" });
+        }
+
+        if (acknowledgmentCsv) {
+          archive.append(acknowledgmentCsv, { name: "acknowledgment_logs.csv" });
         }
 
         archive.finalize();
