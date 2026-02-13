@@ -29,7 +29,16 @@ The application is built as a multi-tenant SaaS web application with a clear sep
 - **Audit Readiness**: Provides audit exports, an audit event log, and an audit-risk dashboard that combines training and task compliance. Audit pack exports generate a ZIP file containing compliance summaries, staff rosters, training records, certificates, and all uploaded evidence files.
 - **User & Staff Management**: Includes staff management, custom job functions, and a CSV bulk staff upload feature.
 - **Platform Administration**: A separate platform admin interface (`/admin/*`) allows for tenant management, including suspending or closing organizations.
-- **Email & Notifications**: Integrates SendGrid for email services, including notifications for assignments, password resets, invites, and 2FA.
+- **Office Policies (Compliance Documents)**:
+    - **Office Policies Page**: 3-tab layout — "Office Policies" (all published docs), "Pending Acknowledgements", and "Completed" acknowledgements. Accessible to all users via sidebar.
+    - **Read-Only Document View**: Non-admin users see a clean read-only view with markdown rendering and an embedded Acknowledge button. Triggered by `?readonly=1` query param or non-admin user status.
+    - **Document Settings**: `requireAnnualAck` and `assignOnHire` boolean flags on compliance documents, toggled via checkboxes in the document edit dialog.
+    - **Annual Re-Acknowledgement**: POST `/api/doc-assignments/check-annual-reack` endpoint checks if ACKNOWLEDGED assignments for documents with `requireAnnualAck` need re-acknowledgement in the current calendar year. Uses `doc_acknowledgements.acknowledgedAt` for accurate date detection. Called from the Office Policies page on load.
+    - **Assign-on-Hire**: When new staff are added via POST `/api/staff`, published documents with `assignOnHire=true` are automatically assigned to the new user.
+    - **Enriched Assignments**: Assignment lists include assignee names (not raw user IDs). Dashboard activity shows human-readable descriptions.
+    - **Staff Detail Integration**: Staff detail page includes a "Document Acknowledgements" section showing assigned documents and their status.
+    - **Email Notifications**: SendGrid emails sent when documents are assigned for acknowledgment (`sendDocAssignedEmail` in email service).
+- **Email & Notifications**: Integrates SendGrid for email services, including notifications for assignments, password resets, invites, document assignments, and 2FA.
 
 ## External Dependencies
 - **PostgreSQL**: Primary database for all application data.
