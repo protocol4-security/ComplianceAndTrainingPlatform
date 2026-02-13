@@ -2952,9 +2952,26 @@ export async function registerRoutes(
         try {
           const acks = await storage.getDocAcknowledgementsByOrg(orgId);
           if (acks.length > 0) {
+            const ackRows: string[] = [];
+            for (const a of acks) {
+              const ackUser = staff.find(s => s.id === a.userId);
+              const userName = ackUser?.name || "Unknown User";
+              const userEmail = ackUser?.email || "";
+              let docTitle = "Unknown Document";
+              let versionNum = "";
+              try {
+                const ver = await storage.getComplianceDocVersion(a.documentVersionId);
+                if (ver) {
+                  versionNum = `v${ver.versionNumber}`;
+                  const doc = await storage.getComplianceDoc(ver.documentId);
+                  if (doc) docTitle = doc.title;
+                }
+              } catch (e) { /* version may not exist */ }
+              ackRows.push(`"${userName}","${userEmail}","${docTitle}","${versionNum}","${new Date(a.acknowledgedAt).toLocaleString()}"`);
+            }
             acknowledgmentCsv = [
-              "User ID,Version ID,Acknowledged At",
-              ...acks.map(a => `"${a.userId}","${a.versionId}","${new Date(a.acknowledgedAt).toLocaleString()}"`)
+              "Staff Name,Email,Document Title,Version,Acknowledged At",
+              ...ackRows
             ].join("\n");
           }
         } catch (e) { /* ack table may not exist yet */ }
