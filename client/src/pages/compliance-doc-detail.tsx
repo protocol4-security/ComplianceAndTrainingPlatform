@@ -46,6 +46,8 @@ import {
   Code,
   BookOpen,
   Tag,
+  UserPlus,
+  CalendarClock,
 } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { useToast } from "@/hooks/use-toast";
@@ -307,6 +309,19 @@ export default function ComplianceDocDetailPage() {
       queryClient.invalidateQueries({ queryKey: ["/api/compliance-docs"] });
       toast({ title: "Document updated" });
       setShowEditDialog(false);
+    },
+    onError: (err: any) => {
+      toast({ title: "Error", description: err.message, variant: "destructive" });
+    },
+  });
+
+  const toggleDocSettingMutation = useMutation({
+    mutationFn: async (values: { assignOnHire?: boolean; requireAnnualAck?: boolean }) => {
+      await apiRequest("PATCH", `/api/compliance-docs/${id}`, values);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/compliance-docs", id] });
+      queryClient.invalidateQueries({ queryKey: ["/api/compliance-docs"] });
     },
     onError: (err: any) => {
       toast({ title: "Error", description: err.message, variant: "destructive" });
@@ -674,6 +689,44 @@ export default function ComplianceDocDetailPage() {
                 <div className="text-xs text-muted-foreground">
                   Created: {new Date(doc.createdAt).toLocaleDateString()}
                 </div>
+                {isAdmin && (
+                  <div className="flex flex-col gap-3 pt-3 border-t">
+                    <div className="flex items-center gap-3">
+                      <Checkbox
+                        checked={doc.assignOnHire ?? false}
+                        onCheckedChange={(checked) =>
+                          toggleDocSettingMutation.mutate({ assignOnHire: !!checked })
+                        }
+                        disabled={toggleDocSettingMutation.isPending}
+                        data-testid="toggle-assign-on-hire"
+                      />
+                      <div className="flex items-center gap-2">
+                        <UserPlus className="h-4 w-4 text-muted-foreground" />
+                        <div>
+                          <span className="text-sm font-medium">Assign on Hire</span>
+                          <p className="text-xs text-muted-foreground">Automatically assign to new staff when added</p>
+                        </div>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-3">
+                      <Checkbox
+                        checked={doc.requireAnnualAck ?? false}
+                        onCheckedChange={(checked) =>
+                          toggleDocSettingMutation.mutate({ requireAnnualAck: !!checked })
+                        }
+                        disabled={toggleDocSettingMutation.isPending}
+                        data-testid="toggle-require-annual-ack"
+                      />
+                      <div className="flex items-center gap-2">
+                        <CalendarClock className="h-4 w-4 text-muted-foreground" />
+                        <div>
+                          <span className="text-sm font-medium">Require Annual Re-Acknowledgement</span>
+                          <p className="text-xs text-muted-foreground">Staff must re-acknowledge each calendar year</p>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                )}
               </div>
             </CardContent>
           </Card>

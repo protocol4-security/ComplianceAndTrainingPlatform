@@ -1,4 +1,4 @@
-import { eq, and, desc, gte, lte, or, ne, sql, inArray, isNull } from "drizzle-orm";
+import { eq, and, desc, gte, lte, or, ne, sql, inArray, isNull, isNotNull } from "drizzle-orm";
 import { db } from "./db";
 import {
   organizations, users, moduleTemplates, quizQuestions,
@@ -869,7 +869,7 @@ export class DatabaseStorage implements IStorage {
     const [result] = await db.select().from(complianceDocumentVersions)
       .where(and(
         eq(complianceDocumentVersions.documentId, documentId),
-        eq(complianceDocumentVersions.status, "PUBLISHED")
+        isNotNull(complianceDocumentVersions.publishedAt)
       ))
       .orderBy(desc(complianceDocumentVersions.versionNumber))
       .limit(1);

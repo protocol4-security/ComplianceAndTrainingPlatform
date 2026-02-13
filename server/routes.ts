@@ -831,7 +831,7 @@ export async function registerRoutes(
               documentVersionId: latestVersion.id,
               assignedToUserId: user.id,
               assignedByUserId: req.session.userId!,
-              status: "PENDING",
+              status: "ASSIGNED",
               dueAt: null,
             });
           } catch (e) {
