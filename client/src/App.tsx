@@ -59,12 +59,9 @@ function LoadingSkeleton() {
   );
 }
 
-function ProtectedRoute({ component: Component }: { component: React.ComponentType<any> }) {
-  const { user, isLoading } = useAuth();
+const ADMIN_ROLES = ["OWNER", "OFFICE_ADMIN", "COMPLIANCE_OFFICER"];
 
-  if (isLoading) return <LoadingSkeleton />;
-  if (!user) return <Redirect to="/login" />;
-
+function AppLayout({ children }: { children: React.ReactNode }) {
   const style = {
     "--sidebar-width": "16rem",
     "--sidebar-width-icon": "3rem",
@@ -79,11 +76,52 @@ function ProtectedRoute({ component: Component }: { component: React.ComponentTy
             <SidebarTrigger data-testid="button-sidebar-toggle" />
           </header>
           <main className="flex-1 overflow-y-auto">
-            <Component />
+            {children}
           </main>
         </div>
       </div>
     </SidebarProvider>
+  );
+}
+
+function ProtectedRoute({ component: Component }: { component: React.ComponentType<any> }) {
+  const { user, isLoading } = useAuth();
+
+  if (isLoading) return <LoadingSkeleton />;
+  if (!user) return <Redirect to="/login" />;
+
+  return (
+    <AppLayout>
+      <Component />
+    </AppLayout>
+  );
+}
+
+function OrgAdminRoute({ component: Component }: { component: React.ComponentType<any> }) {
+  const { user, isLoading } = useAuth();
+
+  if (isLoading) return <LoadingSkeleton />;
+  if (!user) return <Redirect to="/login" />;
+  if (!ADMIN_ROLES.includes(user.role)) return <Redirect to="/app" />;
+
+  return (
+    <AppLayout>
+      <Component />
+    </AppLayout>
+  );
+}
+
+function OwnerRoute({ component: Component }: { component: React.ComponentType<any> }) {
+  const { user, isLoading } = useAuth();
+
+  if (isLoading) return <LoadingSkeleton />;
+  if (!user) return <Redirect to="/login" />;
+  if (user.role !== "OWNER") return <Redirect to="/app" />;
+
+  return (
+    <AppLayout>
+      <Component />
+    </AppLayout>
   );
 }
 
@@ -129,27 +167,27 @@ function Router() {
       <Route path="/force-change-password" component={ForceChangePasswordPage} />
       <Route path="/verify-email" component={VerifyEmailPage} />
       <Route path="/app">{() => <ProtectedRoute component={DashboardPage} />}</Route>
-      <Route path="/app/org">{() => <ProtectedRoute component={OrgProfilePage} />}</Route>
-      <Route path="/app/staff">{() => <ProtectedRoute component={StaffPage} />}</Route>
-      <Route path="/app/staff/:staffId">{() => <ProtectedRoute component={StaffDetailPage} />}</Route>
+      <Route path="/app/org">{() => <OrgAdminRoute component={OrgProfilePage} />}</Route>
+      <Route path="/app/staff">{() => <OrgAdminRoute component={StaffPage} />}</Route>
+      <Route path="/app/staff/:staffId">{() => <OrgAdminRoute component={StaffDetailPage} />}</Route>
       <Route path="/app/training">{() => <ProtectedRoute component={TrainingPage} />}</Route>
       <Route path="/app/training/:moduleId">{() => <ProtectedRoute component={ModuleDetailPage} />}</Route>
-      <Route path="/app/records">{() => <ProtectedRoute component={RecordsPage} />}</Route>
-      <Route path="/app/audit-log">{() => <ProtectedRoute component={AuditLogPage} />}</Route>
-      <Route path="/app/reminders">{() => <ProtectedRoute component={RemindersPage} />}</Route>
-      <Route path="/app/exports">{() => <ProtectedRoute component={ExportsPage} />}</Route>
-      <Route path="/app/builder">{() => <ProtectedRoute component={BuilderPage} />}</Route>
-      <Route path="/app/builder/:moduleId">{() => <ProtectedRoute component={BuilderEditPage} />}</Route>
+      <Route path="/app/records">{() => <OrgAdminRoute component={RecordsPage} />}</Route>
+      <Route path="/app/audit-log">{() => <OrgAdminRoute component={AuditLogPage} />}</Route>
+      <Route path="/app/reminders">{() => <OrgAdminRoute component={RemindersPage} />}</Route>
+      <Route path="/app/exports">{() => <OrgAdminRoute component={ExportsPage} />}</Route>
+      <Route path="/app/builder">{() => <OrgAdminRoute component={BuilderPage} />}</Route>
+      <Route path="/app/builder/:moduleId">{() => <OrgAdminRoute component={BuilderEditPage} />}</Route>
       <Route path="/app/certificates">{() => <ProtectedRoute component={MyCertificatesPage} />}</Route>
-      <Route path="/app/tracker">{() => <ProtectedRoute component={TrainingTrackerPage} />}</Route>
-      <Route path="/app/tasks">{() => <ProtectedRoute component={TasksPage} />}</Route>
-      <Route path="/app/tasks/:id">{() => <ProtectedRoute component={TaskDetailPage} />}</Route>
-      <Route path="/app/compliance">{() => <ProtectedRoute component={ComplianceTrackerPage} />}</Route>
+      <Route path="/app/tracker">{() => <OrgAdminRoute component={TrainingTrackerPage} />}</Route>
+      <Route path="/app/tasks">{() => <OrgAdminRoute component={TasksPage} />}</Route>
+      <Route path="/app/tasks/:id">{() => <OrgAdminRoute component={TaskDetailPage} />}</Route>
+      <Route path="/app/compliance">{() => <OrgAdminRoute component={ComplianceTrackerPage} />}</Route>
       <Route path="/app/docs/assigned">{() => <ProtectedRoute component={MyDocsPage} />}</Route>
       <Route path="/app/docs/:id">{() => <ProtectedRoute component={ComplianceDocDetailPage} />}</Route>
-      <Route path="/app/docs">{() => <ProtectedRoute component={ComplianceDocsPage} />}</Route>
+      <Route path="/app/docs">{() => <OrgAdminRoute component={ComplianceDocsPage} />}</Route>
       <Route path="/app/settings">{() => <ProtectedRoute component={SettingsPage} />}</Route>
-      <Route path="/app/billing">{() => <ProtectedRoute component={BillingPage} />}</Route>
+      <Route path="/app/billing">{() => <OwnerRoute component={BillingPage} />}</Route>
       <Route path="/admin">{() => <AdminRoute component={AdminDashboardPage} />}</Route>
       <Route path="/admin/tenants">{() => <AdminRoute component={AdminTenantsPage} />}</Route>
       <Route path="/admin/tenants/:orgId">{() => <AdminRoute component={AdminTenantDetailPage} />}</Route>
