@@ -2338,9 +2338,16 @@ async function seedCompliantOrg() {
   const compliantEmail = "compliant@protocol4.com";
   const existing = await storage.getUserByEmail(compliantEmail);
   if (existing) {
+    const demoEmails = [
+      "compliant@protocol4.com",
+      "compliant-admin@protocol4.com",
+      "compliant-hyg@protocol4.com",
+      "compliant-asst@protocol4.com",
+      "compliant-fd@protocol4.com",
+    ];
     const orgUsers = await db.select().from(users).where(eq(users.orgId, existing.orgId));
-    const allStaffIds = orgUsers.map(u => u.id);
-    await seedCompliantOrgDocuments(existing.orgId, existing.id, allStaffIds);
+    const demoStaffIds = orgUsers.filter(u => demoEmails.includes(u.email)).map(u => u.id);
+    await seedCompliantOrgDocuments(existing.orgId, existing.id, demoStaffIds);
     await seedCompliantOrgEvidence(existing);
     console.log("Compliant demo org already exists, skipping...");
     return;
