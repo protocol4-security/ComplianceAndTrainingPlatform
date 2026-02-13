@@ -78,17 +78,19 @@ const MERGE_TAGS = [
   "{{logo}}",
 ];
 
-const MERGE_TAG_SAMPLES: Record<string, string> = {
-  "{{practice_name}}": "Sample Dental Practice",
-  "{{practice_address}}": "123 Main St, Suite 100",
-  "{{practice_phone}}": "(555) 123-4567",
-  "{{practice_email}}": "info@sampledental.com",
-  "{{date}}": new Date().toLocaleDateString(),
-  "{{year}}": new Date().getFullYear().toString(),
-  "{{policy_title}}": "Policy Title",
-  "{{policy_version}}": "1",
-  "{{logo}}": "[Logo]",
-};
+function buildMergeTagValues(org?: any, docTitle?: string, versionNumber?: number): Record<string, string> {
+  return {
+    "{{practice_name}}": org?.name || "Practice Name",
+    "{{practice_address}}": org?.address || "Address",
+    "{{practice_phone}}": org?.phone || "Phone",
+    "{{practice_email}}": org?.email || "Email",
+    "{{date}}": new Date().toLocaleDateString(),
+    "{{year}}": new Date().getFullYear().toString(),
+    "{{policy_title}}": docTitle || "Policy Title",
+    "{{policy_version}}": String(versionNumber || 1),
+    "{{logo}}": org?.logoKey ? "___LOGO_PLACEHOLDER___" : "",
+  };
+}
 
 function getCategoryLabel(category: string) {
   return CATEGORIES.find((c) => c.value === category)?.label || category;
@@ -122,6 +124,7 @@ function renderMarkdownToHtml(markdown: string): string {
       return `<p class="mb-3 leading-relaxed">${trimmed.replace(/\n/g, "<br />")}</p>`;
     })
     .join("\n");
+  html = html.replace(/___LOGO_PLACEHOLDER___/g, '<img src="/api/org/logo" alt="Practice Logo" style="max-height:60px;" />');
   return html;
 }
 
@@ -246,6 +249,10 @@ export default function ComplianceDocDetailPage() {
 
   const [showAckDialog, setShowAckDialog] = useState(false);
   const [ackChecked, setAckChecked] = useState(false);
+
+  const { data: orgData } = useQuery<{ org: any; staff: any[] }>({
+    queryKey: ["/api/org"],
+  });
 
   const { data: doc, isLoading } = useQuery<DocDetail>({
     queryKey: ["/api/compliance-docs", id],
@@ -419,9 +426,14 @@ export default function ComplianceDocDetailPage() {
   }
 
   function replaceMergeTags(text: string) {
+    const mergeValues = buildMergeTagValues(
+      orgData?.org,
+      doc?.title,
+      selectedVersion?.versionNumber || latestPublishedVersion?.versionNumber
+    );
     let result = text;
-    for (const [tag, sample] of Object.entries(MERGE_TAG_SAMPLES)) {
-      result = result.replaceAll(tag, sample);
+    for (const [tag, value] of Object.entries(mergeValues)) {
+      result = result.replaceAll(tag, value);
     }
     return result;
   }
