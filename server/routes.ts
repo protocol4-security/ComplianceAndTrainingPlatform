@@ -172,7 +172,9 @@ export async function registerRoutes(
     })
   );
 
-  await seedDatabase();
+  seedDatabase().catch((err) => {
+    console.error("Seed database error (non-blocking):", err);
+  });
 
   // Auth routes
   app.get("/api/auth/me", async (req, res) => {

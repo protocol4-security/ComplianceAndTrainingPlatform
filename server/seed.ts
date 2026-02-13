@@ -2244,7 +2244,7 @@ async function seedCompliantOrgDocuments(orgId: string, ownerId: string, allStaf
       continue;
     }
 
-    const templateVersions = await storage.getPolicyTemplateVersions(template.id);
+    const templateVersions = await storage.getPolicyTemplateVersionsByTemplate(template.id);
     const latestVersion = templateVersions.length > 0
       ? templateVersions.reduce((a: any, b: any) => a.versionNumber > b.versionNumber ? a : b)
       : null;
