@@ -81,6 +81,7 @@ export default function MyDocsPage() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/doc-assignments/mine"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/dashboard"] });
       toast({ title: "Document acknowledged" });
       setAckDialogAssignment(null);
       setAckChecked(false);

@@ -658,6 +658,8 @@ export default function DashboardPage() {
   const { user } = useAuth();
   const { data, isLoading } = useQuery<DashboardData>({
     queryKey: ["/api/dashboard"],
+    staleTime: 30_000,
+    refetchInterval: 60_000,
   });
 
   if (isLoading) {

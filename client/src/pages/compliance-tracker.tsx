@@ -228,6 +228,7 @@ export default function ComplianceTrackerPage() {
     },
     onSuccess: (data: any) => {
       queryClient.invalidateQueries({ queryKey: ["/api/compliance-docs"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/dashboard"] });
       toast({ title: "Document created" });
       setShowNewDocDialog(false);
       form.reset();
@@ -245,6 +246,7 @@ export default function ComplianceTrackerPage() {
     },
     onSuccess: (data: any) => {
       queryClient.invalidateQueries({ queryKey: ["/api/compliance-docs"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/dashboard"] });
       toast({ title: "Policy created from template" });
       navigate(`/app/docs/${data.id}`);
     },
