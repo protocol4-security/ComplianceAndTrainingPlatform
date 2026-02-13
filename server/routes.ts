@@ -4019,7 +4019,24 @@ export async function registerRoutes(
   app.get("/api/doc-assignments/mine", requireAuth, checkOrgStatus, async (req, res) => {
     try {
       const assignments = await storage.getDocAckAssignmentsByUser(req.session.userId!);
-      res.json(assignments);
+      const enriched = await Promise.all(assignments.map(async (a) => {
+        const version = await storage.getComplianceDocVersion(a.documentVersionId);
+        let documentId: string | undefined;
+        let documentTitle: string | undefined;
+        let versionNumber: number | undefined;
+        let category: string | undefined;
+        if (version) {
+          documentId = version.documentId;
+          versionNumber = version.versionNumber;
+          const doc = await storage.getComplianceDoc(version.documentId);
+          if (doc) {
+            documentTitle = doc.title;
+            category = doc.category;
+          }
+        }
+        return { ...a, documentId, documentTitle, versionNumber, category };
+      }));
+      res.json(enriched);
     } catch (err: any) {
       res.status(500).json({ message: err.message });
     }
