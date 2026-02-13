@@ -1,0 +1,221 @@
+Extend the existing “Compliance Documents / Policies” feature with PLATFORM-LEVEL POLICY TEMPLATES and TENANT-LEVEL OFFICE POLICIES, plus branding and dynamic merge tags. Implement all of this inside the same multi-tenant app.
+
+NEW REQUIREMENTS (add to previous spec)
+A) Policy Templates (Platform Admin Managed)
+B) Office Policies (Tenant Managed)
+C) Separate UI tabs/pills for Templates vs Office Policies
+D) Logo Upload + Merge Tags (dynamic placeholders in document bodies)
+
+--------------------------------------------
+A) PLATFORM-LEVEL POLICY TEMPLATES
+1) PLATFORM AUTHZ
+- Add/confirm role: PLATFORM_ADMIN (platform-wide).
+- Only PLATFORM_ADMIN can manage policy templates.
+- Templates are global and not tied to a tenant.
+
+2) TEMPLATE CRUD
+Create a Platform UI for templates:
+- /admin/policy-templates
+- /admin/policy-templates/new
+- /admin/policy-templates/:templateId
+
+A template consists of:
+- Title
+- Category (HIPAA/OSHA + subtype)
+- Description
+- Body Markdown (primary) and optionally an upload (PDF/DOCX) as a template file
+- Status: ACTIVE | INACTIVE | ARCHIVED
+- Versioning is required at the template level (TemplateVersion 1..n)
+- Create/Edit always generates a new TemplateVersion; do not overwrite previous versions.
+
+3) TEMPLATE PROPAGATION RULE (CRITICAL)
+- When a new tenant Organization is created, the system should automatically create tenant “Office Policies” from all ACTIVE templates at that time.
+- IMPORTANT: Updating or removing a template MUST NOT change policies that already exist in older tenants.
+  - Templates affect only new tenants going forward.
+  - For existing tenants, their Office Policy documents remain independent copies.
+- This must be enforced by data model design:
+  - Store a snapshot copy of the template content into the tenant policy at tenant creation time (or when manually imported).
+  - Track the source template ID/version for provenance, but never auto-sync.
+
+4) OPTIONAL ADMIN ACTION
+- Platform admin can “Preview as new tenant” to see what templates would be included.
+- Platform admin can disable a template (INACTIVE) so it no longer appears for new tenants.
+
+--------------------------------------------
+B) TENANT-LEVEL “OFFICE POLICIES”
+1) TENANT AUTHZ
+- OWNER / OFFICE_ADMIN / COMPLIANCE_OFFICER manage Office Policies.
+- STAFF can view assigned policies and acknowledge.
+
+2) OFFICE POLICIES BEHAVIOR
+- These are the practice’s actual policies staff must follow.
+- They can be created from templates automatically on tenant creation and editable afterwards.
+- The practice can add custom office policies too.
+
+3) DISCLAIMER REQUIREMENT
+- Everywhere templates appear include: “Templates are provided for convenience and must be reviewed and customized for each practice.”
+- Do not claim templates guarantee compliance.
+
+--------------------------------------------
+C) UI: TWO TABS / PILLS
+In the tenant UI at /app/policies (or /app/docs):
+- Use two tabs/pills at the top:
+  1) “Office Policies” (default)
+  2) “Policy Templates” (read-only list visible to tenant admins OR not visible—see below)
+Tenant behavior:
+- Office Policies tab shows tenant’s actual policies.
+- Policy Templates tab shows which templates were used or are available as reference, BUT:
+  - Tenants must not be able to edit platform templates.
+  - Tenants may “Import Template” to create a new Office Policy copy (optional).
+Platform behavior:
+- Platform templates management lives in /admin/policy-templates, not tenant pages.
+
+Visibility choices (implement this):
+- Tenants (OWNER/OFFICE_ADMIN/COMPLIANCE_OFFICER) can see Policy Templates tab in read-only mode for reference, with a button “Create Office Policy from Template”.
+- STAFF do NOT see the templates tab; they only see Office Policies assigned to them.
+
+--------------------------------------------
+D) PRACTICE BRANDING + MERGE TAGS (Dynamic Placeholders)
+1) LOGO UPLOAD
+- Tenant admins can upload a practice logo (PNG/JPG/SVG) in Settings:
+  - /app/settings/branding
+- Store:
+  - logoUrl/logoKey
+  - practiceName (already exists in Organization)
+  - practiceAddress (optional field to add)
+  - practicePhone (optional)
+  - practiceEmail (optional)
+- Logo must be tenant-scoped and protected.
+
+2) MERGE TAGS IN DOCUMENT BODY
+Support dynamic tags in Office Policy document bodies and template bodies (when copying):
+- {{logo}} (renders logo image in preview/export)
+- {{practice_name}}
+- {{practice_address}}
+- {{practice_phone}}
+- {{practice_email}}
+- {{date}} (render current date in a consistent format, e.g., YYYY-MM-DD)
+- {{year}}
+- {{policy_title}}
+- {{policy_version}}
+- {{prepared_by}} (optional: compliance officer name if available)
+- {{approved_by}} (optional: owner name if available)
+
+Behavior:
+- In the editor/preview, show placeholders as text but allow a “Preview Rendered” view.
+- When exporting to PDF/doc (later), placeholders should be replaced with actual values.
+
+3) RENDERING
+Implement a simple templating engine:
+- Replace placeholders safely (no arbitrary code execution).
+- Unknown tags should remain as-is or show a warning.
+- Add a small “Available Tags” helper panel in the editor.
+
+4) POLICY EXPORT / PDF (MVP approach)
+- If you already export audit packs: include the rendered Office Policy as:
+  - HTML file and/or PDF if you have existing PDF generation
+- If PDF generation isn’t available, implement HTML render now and leave PDF as a TODO, but ensure merge tags render in the HTML output.
+
+--------------------------------------------
+DATA MODEL CHANGES (Prisma)
+Add new models for platform templates:
+
+1) PolicyTemplate
+- id
+- title
+- category
+- description?
+- status (ACTIVE|INACTIVE|ARCHIVED)
+- createdByPlatformUserId
+- createdAt, updatedAt
+
+2) PolicyTemplateVersion
+- id
+- templateId (FK)
+- versionNumber int
+- bodyMarkdown (string nullable)
+- fileUrl/fileKey (optional)
+- fileName, mimeType, size
+- createdAt
+- createdByPlatformUserId
+
+Tenant-level Office Policies (can reuse your existing ComplianceDocument models but make them explicitly tenant policies):
+Option A (recommended): Keep ComplianceDocument/Version for tenant; add provenance fields:
+- ComplianceDocument:
+  - sourceTemplateId? (nullable)
+  - sourceTemplateVersionId? (nullable)
+- ComplianceDocumentVersion:
+  - renderedHtmlCache? (optional) or compute on the fly
+
+Branding:
+- Organization:
+  - logoUrl/logoKey?
+  - address?
+  - phone?
+  - email?
+
+Ensure that template versions never auto-update tenant docs.
+
+--------------------------------------------
+TENANT CREATION HOOK
+On creating a new Organization (tenant):
+- Query all PolicyTemplate where status=ACTIVE and take the latest PolicyTemplateVersion
+- For each, create a ComplianceDocument (Office Policy) within that new org:
+  - title/category/description copied
+  - sourceTemplateId + sourceTemplateVersionId set
+  - create ComplianceDocumentVersion v1 with bodyMarkdown/file copied (snapshot)
+- Mark these tenant policies as DRAFT or PUBLISHED:
+  - Choose default DRAFT so owner can review/customize
+  - Add onboarding banner: “Review templates and publish when ready.”
+
+--------------------------------------------
+EDITING / VERSIONING RULES
+- Tenant policy edits create new ComplianceDocumentVersion (v2, v3…)
+- Publishing a tenant version sets that policy as PUBLISHED.
+- Acknowledgments are associated to a specific tenant policy VERSION (not template version).
+
+--------------------------------------------
+UI DETAIL REQUIREMENTS (Tenant)
+Office Policies tab:
+- List: Title, Category, Status, Latest Version, Published Date, Assigned/Acknowledged counts
+- Actions: View, Upload new version, Edit body, Publish version, Assign acknowledgments
+
+Policy Templates tab (tenant):
+- Read-only list of templates (title/category/description) and “Create Office Policy from Template” (optional)
+- Show disclaimer: “Templates must be reviewed and customized for your practice.”
+
+Platform Templates UI (/admin/policy-templates):
+- Full CRUD + versioning
+- Activate/Deactivate
+- Preview rendered with sample merge tags (use placeholders like “Sample Dental Practice”)
+
+--------------------------------------------
+SECURITY
+- Enforce strict access controls:
+  - PLATFORM_ADMIN can manage templates.
+  - Tenant admins can manage office policies.
+  - Staff can only view/acknowledge assigned policies.
+- Ensure files are served via authenticated routes and tenant-checked.
+- No cross-tenant access.
+
+--------------------------------------------
+DELIVERABLES
+- Prisma migrations
+- Platform template CRUD pages + APIs
+- Tenant two-tab UI (Office Policies vs Policy Templates)
+- Auto-copy templates to new tenants on creation (no retroactive changes)
+- Branding settings (logo upload + practice info fields)
+- Merge tag system with preview render
+- Audit events for template changes, tenant policy publishing, acknowledgments
+- Clear disclaimers in UI: templates require review/customization
+
+BONUS (if feasible)
+- Add a “template pack” seeded with 5–8 common dental policies (draft templates):
+  - HIPAA Privacy Policy (template)
+  - HIPAA Security Policy (template)
+  - Incident Response Procedure (template)
+  - Workforce Sanctions Policy (template)
+  - Acceptable Use Policy (template)
+  - OSHA Exposure Control Plan (template shell)
+  - Hazard Communication (template)
+  - PPE & Infection Control (template)

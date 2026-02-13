@@ -1,0 +1,171 @@
+Implement a lightweight “Policies / Compliance Documents” feature inside the existing multi-tenant dental compliance SaaS. This is NOT a full enterprise policy management system—keep it simple, audit-focused, and safe.
+
+HIGH-LEVEL GOAL
+Add a “Compliance Documents” section where an Organization can:
+- Upload and store policy documents (PDF/DOCX) and optional template text docs
+- Version documents (v1, v2…)
+- Assign acknowledgments to staff (checkbox + timestamp)
+- Track acknowledgment status by staff and by document version
+- Include these records in the Audit Export pack
+
+TERMINOLOGY
+Use “Compliance Documents” (preferred) or “Policies” in the UI. Avoid claims like “legally compliant templates.”
+
+ROLES / PERMISSIONS
+- OWNER / OFFICE_ADMIN / COMPLIANCE_OFFICER can:
+  - Create/upload documents
+  - Edit metadata
+  - Publish a new version
+  - Assign acknowledgments to users (by user or by role)
+  - View reporting and download exports
+- STAFF can:
+  - View assigned documents
+  - Acknowledge documents
+  - Download/view their assigned docs
+- Enforce tenant scoping everywhere (no IDOR).
+
+DATA MODEL (Prisma)
+Add models:
+
+1) ComplianceDocument
+- id (cuid)
+- orgId (FK)
+- title (string)
+- category (enum or string; e.g., HIPAA_PRIVACY, HIPAA_SECURITY, INCIDENT_RESPONSE, SANCTIONS, AUP, OSHA_GENERAL, OTHER)
+- description (string nullable)
+- status (DRAFT | PUBLISHED | ARCHIVED) default DRAFT
+- createdByUserId
+- createdAt, updatedAt
+
+2) ComplianceDocumentVersion
+- id
+- documentId (FK)
+- versionNumber (int) starting at 1
+- fileUrl (string nullable) OR fileKey (string) if using storage provider
+- fileName (string)
+- fileMimeType (string)
+- fileSize (int)
+- bodyMarkdown (string nullable) for simple “text template” documents (optional)
+- publishedAt (datetime nullable)
+- createdByUserId
+- createdAt
+
+Rule: New upload or new edited text creates a new version row; do not overwrite old versions.
+
+3) DocumentAcknowledgementAssignment
+- id
+- orgId
+- documentVersionId (FK)
+- assignedToUserId (FK)
+- assignedByUserId
+- dueAt (datetime nullable)
+- status (ASSIGNED | ACKNOWLEDGED | OVERDUE) computed or stored
+- createdAt, updatedAt
+
+4) DocumentAcknowledgement
+- id
+- orgId
+- documentVersionId (FK)
+- userId (FK)
+- acknowledgedAt (datetime)
+- ipAddress (string nullable)
+- userAgent (string nullable)
+
+Constraint: unique(orgId, documentVersionId, userId) so a user can acknowledge a version once.
+
+OPTIONAL:
+DeletionRequest is not needed for this task.
+
+FILE STORAGE
+- Implement file upload for PDF/DOCX (and optionally TXT).
+- Store files in your current storage solution. If no storage exists yet, implement local storage under /uploads with:
+  - secure random filename
+  - no public directory listing
+  - authenticated download route: GET /api/docs/version/:id/download
+- Ensure downloads verify org membership and permission.
+
+UI PAGES / ROUTES (shadcn/ui)
+Add nav item: “Compliance Documents” (/app/docs)
+
+1) /app/docs (Documents Library)
+- Table of documents: Title, Category, Status, Latest Version, Published Date, Assigned Count
+- Search by title/category
+- Buttons:
+  - “New Document”
+  - per-row “View”
+
+2) /app/docs/new (Create Document)
+- Form fields: title, category, description
+- Create as DRAFT
+- After create, navigate to detail page
+
+3) /app/docs/:documentId (Document Detail)
+- Header: title, category, status
+- Versions panel:
+  - list versions (v1, v2…) with file name, created date, published date
+  - actions: “Upload New Version” (PDF/DOCX) OR “Edit Text Version” (optional)
+  - action: “Publish Version” (sets status PUBLISHED and version publishedAt)
+- Assignments panel:
+  - “Assign Acknowledgement”
+    - assign to: specific users OR by role (OWNER/OFFICE_ADMIN/STAFF…)
+    - optional due date
+  - show assignment status counts: assigned, acknowledged, overdue
+- Button: “View Reporting”
+
+4) /app/docs/assigned (My Documents) for STAFF
+- List of assigned document versions with due date + “Acknowledge” button
+- On click acknowledge:
+  - show modal with:
+    - “I acknowledge I have read and understand this document.”
+    - checkbox required
+    - “Acknowledge” button
+  - store DocumentAcknowledgement record
+  - update assignment status in UI
+
+5) /app/docs/reporting
+- Filter by document and by user
+- Show who has acknowledged which version and when
+- Export CSV button (optional)
+
+LOGIC
+- Assignment creation:
+  - when assigning by role, expand to current users in that role (create assignment rows)
+  - avoid duplicates: if assignment exists for same user + version, skip
+- Overdue:
+  - show overdue if dueAt < now and not acknowledged
+  - status can be computed at query-time; no cron needed for MVP.
+
+AUDIT EXPORT INTEGRATION
+When generating the “Audit Pack”, include:
+- ComplianceDocuments list
+- Document versions metadata
+- Acknowledgement logs (who acknowledged what version and date)
+- Optionally include the latest published files themselves in the zip
+
+AUDIT EVENTS
+Add AuditEvent entries for:
+- DOCUMENT_CREATED
+- DOCUMENT_VERSION_UPLOADED
+- DOCUMENT_VERSION_PUBLISHED
+- DOCUMENT_ACK_ASSIGNED
+- DOCUMENT_ACKNOWLEDGED
+
+COPY / SAFETY
+- In the UI, add a small disclaimer on templates/text docs:
+  “Templates are provided for convenience. Please review with your advisor.”
+- Avoid any “guarantees compliance” language.
+
+DELIVERABLE
+- Prisma migration + updated schema
+- API routes/server actions for CRUD + upload/download + assignment + acknowledge
+- New UI pages using shadcn/ui
+- Tenant-safe authorization everywhere
+- Works with both demo environments
+
+BONUS (if easy)
+- Add 5 starter document templates as DRAFT text versions:
+  - HIPAA Privacy Policy (template)
+  - HIPAA Security Policy (template)
+  - Incident Response Procedure (template)
+  - Workforce Sanctions Policy (template)
+  - Acceptable Use Policy (template)
