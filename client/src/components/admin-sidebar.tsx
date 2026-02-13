@@ -6,6 +6,7 @@ import {
   Moon,
   Sun,
   Shield,
+  FileText,
 } from "lucide-react";
 import logoImg from "@assets/Transparent_Logo_1770822581443.png";
 import {
@@ -29,6 +30,7 @@ import { useTheme } from "@/lib/theme";
 const adminNav = [
   { title: "Overview", url: "/admin", icon: LayoutDashboard, testId: "link-admin-overview" },
   { title: "Tenants", url: "/admin/tenants", icon: Building2, testId: "link-admin-tenants" },
+  { title: "Policy Templates", url: "/admin/policy-templates", icon: FileText, testId: "link-admin-policy-templates" },
 ];
 
 export function AdminSidebar() {

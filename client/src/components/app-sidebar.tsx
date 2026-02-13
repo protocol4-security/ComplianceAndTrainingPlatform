@@ -44,10 +44,12 @@ const mainNav = [
   { title: "Staff", url: "/app/staff", icon: Users, testId: "link-staff", adminOnly: true },
   { title: "Training", url: "/app/training", icon: BookOpen, testId: "link-training" },
   { title: "My Certificates", url: "/app/certificates", icon: Award, testId: "link-certificates" },
+  { title: "My Documents", url: "/app/docs/assigned", icon: FileText, testId: "link-my-docs" },
 ];
 
 const complianceNav = [
   { title: "Compliance Tasks", url: "/app/tasks", icon: ClipboardCheck, testId: "link-tasks" },
+  { title: "Compliance Docs", url: "/app/docs", icon: FileText, testId: "link-docs" },
   { title: "Training Tracker", url: "/app/tracker", icon: ClipboardList, testId: "link-tracker" },
   { title: "Module Builder", url: "/app/builder", icon: Wrench, testId: "link-builder" },
   { title: "Records", url: "/app/records", icon: FileText, testId: "link-records" },

@@ -23,6 +23,9 @@ export const organizations = pgTable("organizations", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   name: text("name").notNull(),
   address: text("address"),
+  phone: text("phone"),
+  email: text("org_email"),
+  logoKey: text("logo_key"),
   calendarYearStartMonth: integer("calendar_year_start_month").default(1),
   complianceOfficerUserId: varchar("compliance_officer_user_id"),
   status: orgStatusEnum("status").notNull().default("ACTIVE"),
@@ -270,6 +273,91 @@ export const emailJobs = pgTable("email_jobs", {
   sentAt: timestamp("sent_at"),
 });
 
+export const policyTemplateStatusEnum = pgEnum("policy_template_status", ["ACTIVE", "INACTIVE", "ARCHIVED"]);
+export const complianceDocStatusEnum = pgEnum("compliance_doc_status", ["DRAFT", "PUBLISHED", "ARCHIVED"]);
+export const docAckStatusEnum = pgEnum("doc_ack_status", ["ASSIGNED", "ACKNOWLEDGED", "OVERDUE"]);
+
+export const policyTemplates = pgTable("policy_templates", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  title: text("title").notNull(),
+  category: text("category").notNull(),
+  description: text("description"),
+  status: policyTemplateStatusEnum("status").notNull().default("ACTIVE"),
+  createdByUserId: varchar("created_by_user_id"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+export const policyTemplateVersions = pgTable("policy_template_versions", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  templateId: varchar("template_id").notNull().references(() => policyTemplates.id),
+  versionNumber: integer("version_number").notNull().default(1),
+  bodyMarkdown: text("body_markdown"),
+  fileKey: text("file_key"),
+  fileName: text("file_name"),
+  fileMimeType: text("file_mime_type"),
+  fileSize: integer("file_size"),
+  createdByUserId: varchar("created_by_user_id"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const complianceDocuments = pgTable("compliance_documents", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  orgId: varchar("org_id").notNull().references(() => organizations.id),
+  title: text("title").notNull(),
+  category: text("category").notNull(),
+  description: text("description"),
+  status: complianceDocStatusEnum("status").notNull().default("DRAFT"),
+  sourceTemplateId: varchar("source_template_id"),
+  sourceTemplateVersionId: varchar("source_template_version_id"),
+  createdByUserId: varchar("created_by_user_id").notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+export const complianceDocumentVersions = pgTable("compliance_document_versions", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  documentId: varchar("document_id").notNull().references(() => complianceDocuments.id),
+  versionNumber: integer("version_number").notNull().default(1),
+  bodyMarkdown: text("body_markdown"),
+  fileKey: text("file_key"),
+  fileName: text("file_name"),
+  fileMimeType: text("file_mime_type"),
+  fileSize: integer("file_size"),
+  publishedAt: timestamp("published_at"),
+  createdByUserId: varchar("created_by_user_id").notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const docAckAssignments = pgTable("doc_ack_assignments", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  orgId: varchar("org_id").notNull().references(() => organizations.id),
+  documentVersionId: varchar("document_version_id").notNull().references(() => complianceDocumentVersions.id),
+  assignedToUserId: varchar("assigned_to_user_id").notNull().references(() => users.id),
+  assignedByUserId: varchar("assigned_by_user_id").notNull(),
+  dueAt: timestamp("due_at"),
+  status: docAckStatusEnum("status").notNull().default("ASSIGNED"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+export const docAcknowledgements = pgTable("doc_acknowledgements", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  orgId: varchar("org_id").notNull().references(() => organizations.id),
+  documentVersionId: varchar("document_version_id").notNull().references(() => complianceDocumentVersions.id),
+  userId: varchar("user_id").notNull().references(() => users.id),
+  acknowledgedAt: timestamp("acknowledged_at").defaultNow().notNull(),
+  ipAddress: text("ip_address"),
+  userAgent: text("user_agent"),
+});
+
+export const insertPolicyTemplateSchema = createInsertSchema(policyTemplates).omit({ id: true, createdAt: true, updatedAt: true });
+export const insertPolicyTemplateVersionSchema = createInsertSchema(policyTemplateVersions).omit({ id: true, createdAt: true });
+export const insertComplianceDocumentSchema = createInsertSchema(complianceDocuments).omit({ id: true, createdAt: true, updatedAt: true });
+export const insertComplianceDocumentVersionSchema = createInsertSchema(complianceDocumentVersions).omit({ id: true, createdAt: true });
+export const insertDocAckAssignmentSchema = createInsertSchema(docAckAssignments).omit({ id: true, createdAt: true, updatedAt: true });
+export const insertDocAcknowledgementSchema = createInsertSchema(docAcknowledgements).omit({ id: true, acknowledgedAt: true });
+
 export const insertCustomJobFunctionSchema = createInsertSchema(customJobFunctions).omit({ id: true, createdAt: true });
 
 export const insertOrganizationSchema = createInsertSchema(organizations).omit({ id: true, createdAt: true });
@@ -338,6 +426,19 @@ export type EmailJob = typeof emailJobs.$inferSelect;
 export type InsertEmailJob = z.infer<typeof insertEmailJobSchema>;
 export type VerificationToken = typeof verificationTokens.$inferSelect;
 export type InsertVerificationToken = z.infer<typeof insertVerificationTokenSchema>;
+
+export type PolicyTemplate = typeof policyTemplates.$inferSelect;
+export type InsertPolicyTemplate = z.infer<typeof insertPolicyTemplateSchema>;
+export type PolicyTemplateVersion = typeof policyTemplateVersions.$inferSelect;
+export type InsertPolicyTemplateVersion = z.infer<typeof insertPolicyTemplateVersionSchema>;
+export type ComplianceDocument = typeof complianceDocuments.$inferSelect;
+export type InsertComplianceDocument = z.infer<typeof insertComplianceDocumentSchema>;
+export type ComplianceDocumentVersion = typeof complianceDocumentVersions.$inferSelect;
+export type InsertComplianceDocumentVersion = z.infer<typeof insertComplianceDocumentVersionSchema>;
+export type DocAckAssignment = typeof docAckAssignments.$inferSelect;
+export type InsertDocAckAssignment = z.infer<typeof insertDocAckAssignmentSchema>;
+export type DocAcknowledgement = typeof docAcknowledgements.$inferSelect;
+export type InsertDocAcknowledgement = z.infer<typeof insertDocAcknowledgementSchema>;
 
 export const loginSchema = z.object({
   email: z.string().email("Valid email required"),

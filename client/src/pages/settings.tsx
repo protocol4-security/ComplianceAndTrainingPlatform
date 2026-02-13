@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useRef } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { changePasswordSchema, closeOrgSchema } from "@shared/schema";
@@ -7,13 +7,14 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
 import { Separator } from "@/components/ui/separator";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
-import { KeyRound, Loader2, AlertTriangle, XCircle, Shield, Building2 } from "lucide-react";
+import { KeyRound, Loader2, AlertTriangle, XCircle, Shield, Building2, Upload, Trash2, Image } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest } from "@/lib/queryClient";
 import { useAuth } from "@/lib/auth";
@@ -123,6 +124,8 @@ export default function SettingsPage() {
       <TwoFactorSection />
 
       {(user?.role === "OWNER" || user?.role === "OFFICE_ADMIN") && <OrgSecuritySection />}
+
+      {(user?.role === "OWNER" || user?.role === "OFFICE_ADMIN") && <BrandingSection />}
 
       {user?.role === "OWNER" && <CloseAccountSection orgName={user.orgName || ""} />}
     </div>
@@ -234,6 +237,202 @@ function OrgSecuritySection() {
               }}
               data-testid="input-invite-expiry-days"
             />
+          </div>
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
+function BrandingSection() {
+  const { toast } = useToast();
+  const queryClient = useQueryClient();
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const { data: orgData } = useQuery<{ org: Organization; staff: any[] }>({ queryKey: ["/api/org"] });
+  const org = orgData?.org;
+  const hasLogo = !!org?.logoKey;
+
+  const [phoneVal, setPhoneVal] = useState("");
+  const [emailVal, setEmailVal] = useState("");
+  const [phoneEditing, setPhoneEditing] = useState(false);
+  const [emailEditing, setEmailEditing] = useState(false);
+
+  const uploadLogoMutation = useMutation({
+    mutationFn: async (file: File) => {
+      const formData = new FormData();
+      formData.append("logo", file);
+      const res = await fetch("/api/org/logo", { method: "POST", body: formData, credentials: "include" });
+      if (!res.ok) { const err = await res.json(); throw new Error(err.message || "Upload failed"); }
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/org"] });
+      toast({ title: "Logo uploaded successfully" });
+    },
+    onError: (err: any) => {
+      toast({ variant: "destructive", title: "Failed to upload logo", description: err.message });
+    },
+  });
+
+  const deleteLogoMutation = useMutation({
+    mutationFn: async () => {
+      await apiRequest("DELETE", "/api/org/logo");
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/org"] });
+      toast({ title: "Logo removed" });
+    },
+    onError: (err: any) => {
+      toast({ variant: "destructive", title: "Failed to remove logo", description: err.message });
+    },
+  });
+
+  const updateBrandingMutation = useMutation({
+    mutationFn: async (payload: { phone?: string; email?: string }) => {
+      await apiRequest("PATCH", "/api/org/security", payload);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/org"] });
+      toast({ title: "Branding info updated" });
+      setPhoneEditing(false);
+      setEmailEditing(false);
+    },
+    onError: (err: any) => {
+      toast({ variant: "destructive", title: "Failed to update", description: err.message });
+    },
+  });
+
+  const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!file.type.startsWith("image/")) {
+      toast({ variant: "destructive", title: "Invalid file type", description: "Please select an image file (PNG, JPG, SVG)" });
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      toast({ variant: "destructive", title: "File too large", description: "Logo must be under 5 MB" });
+      return;
+    }
+    uploadLogoMutation.mutate(file);
+    if (fileInputRef.current) fileInputRef.current.value = "";
+  };
+
+  return (
+    <Card data-testid="card-branding">
+      <CardHeader className="flex flex-row items-center gap-2 pb-2">
+        <Image className="h-5 w-5 text-muted-foreground" />
+        <div>
+          <h3 className="font-semibold">Practice Branding</h3>
+          <p className="text-sm text-muted-foreground">Upload your logo and set contact info for compliance documents</p>
+        </div>
+      </CardHeader>
+      <CardContent>
+        <Separator className="mb-4" />
+        <div className="space-y-6 max-w-lg">
+          <div className="space-y-3">
+            <label className="text-sm font-medium">Practice Logo</label>
+            <p className="text-xs text-muted-foreground">Used on compliance documents and audit reports. Recommended: PNG or SVG, max 5 MB.</p>
+            <div className="flex items-center gap-4 flex-wrap">
+              {hasLogo ? (
+                <div className="flex items-center gap-3">
+                  <img
+                    src={`/api/org/logo?t=${Date.now()}`}
+                    alt="Practice logo"
+                    className="h-16 w-auto max-w-[200px] object-contain border rounded-md p-1"
+                    data-testid="img-org-logo"
+                  />
+                  <Button
+                    variant="destructive"
+                    size="sm"
+                    onClick={() => deleteLogoMutation.mutate()}
+                    disabled={deleteLogoMutation.isPending}
+                    data-testid="button-remove-logo"
+                  >
+                    {deleteLogoMutation.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Trash2 className="mr-2 h-4 w-4" />}
+                    Remove
+                  </Button>
+                </div>
+              ) : (
+                <div className="text-sm text-muted-foreground">No logo uploaded</div>
+              )}
+              <div>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="image/*"
+                  onChange={handleFileSelect}
+                  className="hidden"
+                  data-testid="input-logo-file"
+                />
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => fileInputRef.current?.click()}
+                  disabled={uploadLogoMutation.isPending}
+                  data-testid="button-upload-logo"
+                >
+                  {uploadLogoMutation.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Upload className="mr-2 h-4 w-4" />}
+                  {hasLogo ? "Replace Logo" : "Upload Logo"}
+                </Button>
+              </div>
+            </div>
+          </div>
+
+          <div className="space-y-2">
+            <label className="text-sm font-medium">Practice Phone</label>
+            <p className="text-xs text-muted-foreground">Used for the {"{{practice_phone}}"} merge tag in documents</p>
+            <div className="flex items-center gap-2">
+              {phoneEditing ? (
+                <>
+                  <Input
+                    value={phoneVal}
+                    onChange={(e) => setPhoneVal(e.target.value)}
+                    placeholder="(555) 123-4567"
+                    className="max-w-xs"
+                    data-testid="input-practice-phone"
+                  />
+                  <Button size="sm" onClick={() => updateBrandingMutation.mutate({ phone: phoneVal })} disabled={updateBrandingMutation.isPending} data-testid="button-save-phone">
+                    {updateBrandingMutation.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                    Save
+                  </Button>
+                  <Button size="sm" variant="ghost" onClick={() => setPhoneEditing(false)} data-testid="button-cancel-phone">Cancel</Button>
+                </>
+              ) : (
+                <>
+                  <span className="text-sm">{org?.phone || "Not set"}</span>
+                  <Button size="sm" variant="ghost" onClick={() => { setPhoneVal(org?.phone || ""); setPhoneEditing(true); }} data-testid="button-edit-phone">Edit</Button>
+                </>
+              )}
+            </div>
+          </div>
+
+          <div className="space-y-2">
+            <label className="text-sm font-medium">Practice Email</label>
+            <p className="text-xs text-muted-foreground">Used for the {"{{practice_email}}"} merge tag in documents</p>
+            <div className="flex items-center gap-2">
+              {emailEditing ? (
+                <>
+                  <Input
+                    type="email"
+                    value={emailVal}
+                    onChange={(e) => setEmailVal(e.target.value)}
+                    placeholder="office@example.com"
+                    className="max-w-xs"
+                    data-testid="input-practice-email"
+                  />
+                  <Button size="sm" onClick={() => updateBrandingMutation.mutate({ email: emailVal })} disabled={updateBrandingMutation.isPending} data-testid="button-save-email">
+                    {updateBrandingMutation.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                    Save
+                  </Button>
+                  <Button size="sm" variant="ghost" onClick={() => setEmailEditing(false)} data-testid="button-cancel-email">Cancel</Button>
+                </>
+              ) : (
+                <>
+                  <span className="text-sm">{org?.email || "Not set"}</span>
+                  <Button size="sm" variant="ghost" onClick={() => { setEmailVal(org?.email || ""); setEmailEditing(true); }} data-testid="button-edit-email">Edit</Button>
+                </>
+              )}
+            </div>
           </div>
         </div>
       </CardContent>

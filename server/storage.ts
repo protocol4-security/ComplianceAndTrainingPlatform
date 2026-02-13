@@ -6,6 +6,8 @@ import {
   complianceTaskTemplates, complianceTaskInstances, complianceChecklistItemTemplates,
   complianceChecklistItems, complianceTaskEvidence, customJobFunctions, deletionRequests,
   inviteTokens, passwordResetTokens, pendingLogins, emailJobs, verificationTokens,
+  policyTemplates, policyTemplateVersions, complianceDocuments, complianceDocumentVersions,
+  docAckAssignments, docAcknowledgements,
   type Organization, type InsertOrganization,
   type User, type InsertUser,
   type ModuleTemplate, type InsertModuleTemplate,
@@ -28,6 +30,12 @@ import {
   type PendingLogin, type InsertPendingLogin,
   type EmailJob, type InsertEmailJob,
   type VerificationToken, type InsertVerificationToken,
+  type PolicyTemplate, type InsertPolicyTemplate,
+  type PolicyTemplateVersion, type InsertPolicyTemplateVersion,
+  type ComplianceDocument, type InsertComplianceDocument,
+  type ComplianceDocumentVersion, type InsertComplianceDocumentVersion,
+  type DocAckAssignment, type InsertDocAckAssignment,
+  type DocAcknowledgement, type InsertDocAcknowledgement,
 } from "@shared/schema";
 
 export interface IStorage {
@@ -148,6 +156,41 @@ export interface IStorage {
   getVerificationTokenByHash(tokenHash: string): Promise<VerificationToken | undefined>;
   markVerificationTokenUsed(id: string): Promise<void>;
   deleteVerificationTokensByUser(userId: string): Promise<void>;
+
+  createPolicyTemplate(data: InsertPolicyTemplate): Promise<PolicyTemplate>;
+  getPolicyTemplate(id: string): Promise<PolicyTemplate | undefined>;
+  getAllPolicyTemplates(): Promise<PolicyTemplate[]>;
+  getActivePolicyTemplates(): Promise<PolicyTemplate[]>;
+  updatePolicyTemplate(id: string, data: Partial<InsertPolicyTemplate>): Promise<PolicyTemplate>;
+
+  createPolicyTemplateVersion(data: InsertPolicyTemplateVersion): Promise<PolicyTemplateVersion>;
+  getPolicyTemplateVersion(id: string): Promise<PolicyTemplateVersion | undefined>;
+  getPolicyTemplateVersionsByTemplate(templateId: string): Promise<PolicyTemplateVersion[]>;
+  getLatestPolicyTemplateVersion(templateId: string): Promise<PolicyTemplateVersion | undefined>;
+
+  createComplianceDoc(data: InsertComplianceDocument): Promise<ComplianceDocument>;
+  getComplianceDoc(id: string): Promise<ComplianceDocument | undefined>;
+  getComplianceDocsByOrg(orgId: string): Promise<ComplianceDocument[]>;
+  updateComplianceDoc(id: string, data: Partial<InsertComplianceDocument>): Promise<ComplianceDocument>;
+
+  createComplianceDocVersion(data: InsertComplianceDocumentVersion): Promise<ComplianceDocumentVersion>;
+  getComplianceDocVersion(id: string): Promise<ComplianceDocumentVersion | undefined>;
+  getComplianceDocVersionsByDoc(documentId: string): Promise<ComplianceDocumentVersion[]>;
+  getLatestComplianceDocVersion(documentId: string): Promise<ComplianceDocumentVersion | undefined>;
+  updateComplianceDocVersion(id: string, data: Partial<InsertComplianceDocumentVersion>): Promise<ComplianceDocumentVersion>;
+
+  createDocAckAssignment(data: InsertDocAckAssignment): Promise<DocAckAssignment>;
+  getDocAckAssignmentsByVersion(documentVersionId: string): Promise<DocAckAssignment[]>;
+  getDocAckAssignmentsByOrg(orgId: string): Promise<DocAckAssignment[]>;
+  getDocAckAssignmentsByUser(userId: string): Promise<DocAckAssignment[]>;
+  updateDocAckAssignment(id: string, data: Partial<InsertDocAckAssignment>): Promise<DocAckAssignment>;
+  getDocAckAssignment(id: string): Promise<DocAckAssignment | undefined>;
+  getDocAckAssignmentByUserAndVersion(userId: string, documentVersionId: string): Promise<DocAckAssignment | undefined>;
+
+  createDocAcknowledgement(data: InsertDocAcknowledgement): Promise<DocAcknowledgement>;
+  getDocAcknowledgementsByVersion(documentVersionId: string): Promise<DocAcknowledgement[]>;
+  getDocAcknowledgementsByOrg(orgId: string): Promise<DocAcknowledgement[]>;
+  getDocAcknowledgementByUserAndVersion(userId: string, documentVersionId: string): Promise<DocAcknowledgement | undefined>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -649,6 +692,165 @@ export class DatabaseStorage implements IStorage {
 
   async deleteVerificationTokensByUser(userId: string): Promise<void> {
     await db.delete(verificationTokens).where(eq(verificationTokens.userId, userId));
+  }
+
+  async createPolicyTemplate(data: InsertPolicyTemplate): Promise<PolicyTemplate> {
+    const [result] = await db.insert(policyTemplates).values(data).returning();
+    return result;
+  }
+
+  async getPolicyTemplate(id: string): Promise<PolicyTemplate | undefined> {
+    const [result] = await db.select().from(policyTemplates).where(eq(policyTemplates.id, id));
+    return result;
+  }
+
+  async getAllPolicyTemplates(): Promise<PolicyTemplate[]> {
+    return db.select().from(policyTemplates).orderBy(desc(policyTemplates.createdAt));
+  }
+
+  async getActivePolicyTemplates(): Promise<PolicyTemplate[]> {
+    return db.select().from(policyTemplates).where(eq(policyTemplates.status, "ACTIVE")).orderBy(policyTemplates.title);
+  }
+
+  async updatePolicyTemplate(id: string, data: Partial<InsertPolicyTemplate>): Promise<PolicyTemplate> {
+    const [result] = await db.update(policyTemplates).set({ ...data, updatedAt: new Date() }).where(eq(policyTemplates.id, id)).returning();
+    return result;
+  }
+
+  async createPolicyTemplateVersion(data: InsertPolicyTemplateVersion): Promise<PolicyTemplateVersion> {
+    const [result] = await db.insert(policyTemplateVersions).values(data).returning();
+    return result;
+  }
+
+  async getPolicyTemplateVersion(id: string): Promise<PolicyTemplateVersion | undefined> {
+    const [result] = await db.select().from(policyTemplateVersions).where(eq(policyTemplateVersions.id, id));
+    return result;
+  }
+
+  async getPolicyTemplateVersionsByTemplate(templateId: string): Promise<PolicyTemplateVersion[]> {
+    return db.select().from(policyTemplateVersions)
+      .where(eq(policyTemplateVersions.templateId, templateId))
+      .orderBy(desc(policyTemplateVersions.versionNumber));
+  }
+
+  async getLatestPolicyTemplateVersion(templateId: string): Promise<PolicyTemplateVersion | undefined> {
+    const [result] = await db.select().from(policyTemplateVersions)
+      .where(eq(policyTemplateVersions.templateId, templateId))
+      .orderBy(desc(policyTemplateVersions.versionNumber))
+      .limit(1);
+    return result;
+  }
+
+  async createComplianceDoc(data: InsertComplianceDocument): Promise<ComplianceDocument> {
+    const [result] = await db.insert(complianceDocuments).values(data).returning();
+    return result;
+  }
+
+  async getComplianceDoc(id: string): Promise<ComplianceDocument | undefined> {
+    const [result] = await db.select().from(complianceDocuments).where(eq(complianceDocuments.id, id));
+    return result;
+  }
+
+  async getComplianceDocsByOrg(orgId: string): Promise<ComplianceDocument[]> {
+    return db.select().from(complianceDocuments)
+      .where(eq(complianceDocuments.orgId, orgId))
+      .orderBy(desc(complianceDocuments.createdAt));
+  }
+
+  async updateComplianceDoc(id: string, data: Partial<InsertComplianceDocument>): Promise<ComplianceDocument> {
+    const [result] = await db.update(complianceDocuments).set({ ...data, updatedAt: new Date() }).where(eq(complianceDocuments.id, id)).returning();
+    return result;
+  }
+
+  async createComplianceDocVersion(data: InsertComplianceDocumentVersion): Promise<ComplianceDocumentVersion> {
+    const [result] = await db.insert(complianceDocumentVersions).values(data).returning();
+    return result;
+  }
+
+  async getComplianceDocVersion(id: string): Promise<ComplianceDocumentVersion | undefined> {
+    const [result] = await db.select().from(complianceDocumentVersions).where(eq(complianceDocumentVersions.id, id));
+    return result;
+  }
+
+  async getComplianceDocVersionsByDoc(documentId: string): Promise<ComplianceDocumentVersion[]> {
+    return db.select().from(complianceDocumentVersions)
+      .where(eq(complianceDocumentVersions.documentId, documentId))
+      .orderBy(desc(complianceDocumentVersions.versionNumber));
+  }
+
+  async getLatestComplianceDocVersion(documentId: string): Promise<ComplianceDocumentVersion | undefined> {
+    const [result] = await db.select().from(complianceDocumentVersions)
+      .where(eq(complianceDocumentVersions.documentId, documentId))
+      .orderBy(desc(complianceDocumentVersions.versionNumber))
+      .limit(1);
+    return result;
+  }
+
+  async updateComplianceDocVersion(id: string, data: Partial<InsertComplianceDocumentVersion>): Promise<ComplianceDocumentVersion> {
+    const [result] = await db.update(complianceDocumentVersions).set(data).where(eq(complianceDocumentVersions.id, id)).returning();
+    return result;
+  }
+
+  async createDocAckAssignment(data: InsertDocAckAssignment): Promise<DocAckAssignment> {
+    const [result] = await db.insert(docAckAssignments).values(data).returning();
+    return result;
+  }
+
+  async getDocAckAssignmentsByVersion(documentVersionId: string): Promise<DocAckAssignment[]> {
+    return db.select().from(docAckAssignments)
+      .where(eq(docAckAssignments.documentVersionId, documentVersionId))
+      .orderBy(desc(docAckAssignments.createdAt));
+  }
+
+  async getDocAckAssignmentsByOrg(orgId: string): Promise<DocAckAssignment[]> {
+    return db.select().from(docAckAssignments)
+      .where(eq(docAckAssignments.orgId, orgId))
+      .orderBy(desc(docAckAssignments.createdAt));
+  }
+
+  async getDocAckAssignmentsByUser(userId: string): Promise<DocAckAssignment[]> {
+    return db.select().from(docAckAssignments)
+      .where(eq(docAckAssignments.assignedToUserId, userId))
+      .orderBy(desc(docAckAssignments.createdAt));
+  }
+
+  async updateDocAckAssignment(id: string, data: Partial<InsertDocAckAssignment>): Promise<DocAckAssignment> {
+    const [result] = await db.update(docAckAssignments).set({ ...data, updatedAt: new Date() }).where(eq(docAckAssignments.id, id)).returning();
+    return result;
+  }
+
+  async getDocAckAssignment(id: string): Promise<DocAckAssignment | undefined> {
+    const [result] = await db.select().from(docAckAssignments).where(eq(docAckAssignments.id, id));
+    return result;
+  }
+
+  async getDocAckAssignmentByUserAndVersion(userId: string, documentVersionId: string): Promise<DocAckAssignment | undefined> {
+    const [result] = await db.select().from(docAckAssignments)
+      .where(and(eq(docAckAssignments.assignedToUserId, userId), eq(docAckAssignments.documentVersionId, documentVersionId)));
+    return result;
+  }
+
+  async createDocAcknowledgement(data: InsertDocAcknowledgement): Promise<DocAcknowledgement> {
+    const [result] = await db.insert(docAcknowledgements).values(data).returning();
+    return result;
+  }
+
+  async getDocAcknowledgementsByVersion(documentVersionId: string): Promise<DocAcknowledgement[]> {
+    return db.select().from(docAcknowledgements)
+      .where(eq(docAcknowledgements.documentVersionId, documentVersionId))
+      .orderBy(desc(docAcknowledgements.acknowledgedAt));
+  }
+
+  async getDocAcknowledgementsByOrg(orgId: string): Promise<DocAcknowledgement[]> {
+    return db.select().from(docAcknowledgements)
+      .where(eq(docAcknowledgements.orgId, orgId))
+      .orderBy(desc(docAcknowledgements.acknowledgedAt));
+  }
+
+  async getDocAcknowledgementByUserAndVersion(userId: string, documentVersionId: string): Promise<DocAcknowledgement | undefined> {
+    const [result] = await db.select().from(docAcknowledgements)
+      .where(and(eq(docAcknowledgements.userId, userId), eq(docAcknowledgements.documentVersionId, documentVersionId)));
+    return result;
   }
 }
 

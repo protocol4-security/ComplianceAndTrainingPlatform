@@ -1,0 +1,944 @@
+import { useState, useRef } from "react";
+import { useQuery, useMutation } from "@tanstack/react-query";
+import { useParams, useLocation, Link } from "wouter";
+import { Card, CardContent, CardHeader } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Checkbox } from "@/components/ui/checkbox";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogFooter,
+  DialogDescription,
+} from "@/components/ui/dialog";
+import {
+  Form,
+  FormControl,
+  FormField,
+  FormItem,
+  FormLabel,
+  FormMessage,
+} from "@/components/ui/form";
+import {
+  ArrowLeft,
+  FileText,
+  Upload,
+  Download,
+  Eye,
+  Edit,
+  Check,
+  Plus,
+  Send,
+  Users,
+  Calendar,
+  Code,
+  BookOpen,
+  Tag,
+} from "lucide-react";
+import { useAuth } from "@/lib/auth";
+import { useToast } from "@/hooks/use-toast";
+import { queryClient, apiRequest } from "@/lib/queryClient";
+import { useForm } from "react-hook-form";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { z } from "zod";
+
+const CATEGORIES = [
+  { value: "HIPAA_PRIVACY", label: "HIPAA - Privacy Policy" },
+  { value: "HIPAA_SECURITY", label: "HIPAA - Security Policy" },
+  { value: "INCIDENT_RESPONSE", label: "Incident Response" },
+  { value: "SANCTIONS", label: "Sanctions Policy" },
+  { value: "AUP", label: "Acceptable Use Policy" },
+  { value: "OSHA_EXPOSURE_CONTROL", label: "OSHA - Exposure Control" },
+  { value: "OSHA_HAZCOM", label: "OSHA - Hazard Communication" },
+  { value: "OSHA_INFECTION_CONTROL", label: "OSHA - Infection Control" },
+  { value: "OTHER", label: "Other" },
+] as const;
+
+const MERGE_TAGS = [
+  "{{practice_name}}",
+  "{{practice_address}}",
+  "{{practice_phone}}",
+  "{{practice_email}}",
+  "{{date}}",
+  "{{year}}",
+  "{{policy_title}}",
+  "{{policy_version}}",
+  "{{logo}}",
+];
+
+const MERGE_TAG_SAMPLES: Record<string, string> = {
+  "{{practice_name}}": "Sample Dental Practice",
+  "{{practice_address}}": "123 Main St, Suite 100",
+  "{{practice_phone}}": "(555) 123-4567",
+  "{{practice_email}}": "info@sampledental.com",
+  "{{date}}": new Date().toLocaleDateString(),
+  "{{year}}": new Date().getFullYear().toString(),
+  "{{policy_title}}": "Policy Title",
+  "{{policy_version}}": "1",
+  "{{logo}}": "[Logo]",
+};
+
+function getCategoryLabel(category: string) {
+  return CATEGORIES.find((c) => c.value === category)?.label || category;
+}
+
+function docStatusBadge(status: string) {
+  switch (status) {
+    case "PUBLISHED":
+      return (
+        <Badge className="bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-400 no-default-hover-elevate no-default-active-elevate" data-testid="badge-doc-status">
+          Published
+        </Badge>
+      );
+    case "ARCHIVED":
+      return <Badge variant="outline" className="text-muted-foreground" data-testid="badge-doc-status">Archived</Badge>;
+    default:
+      return <Badge variant="secondary" data-testid="badge-doc-status">Draft</Badge>;
+  }
+}
+
+interface DocVersion {
+  id: string;
+  documentId: string;
+  versionNumber: number;
+  bodyMarkdown: string | null;
+  fileKey: string | null;
+  fileName: string | null;
+  fileMimeType: string | null;
+  fileSize: number | null;
+  publishedAt: string | null;
+  createdByUserId: string;
+  createdAt: string;
+}
+
+interface DocDetail {
+  id: string;
+  orgId: string;
+  title: string;
+  category: string;
+  description: string | null;
+  status: string;
+  sourceTemplateId: string | null;
+  sourceTemplateVersionId: string | null;
+  createdByUserId: string;
+  createdAt: string;
+  updatedAt: string;
+  versions: DocVersion[];
+}
+
+interface StaffMember {
+  id: string;
+  name: string;
+  email: string;
+  role: string;
+}
+
+interface DocAssignment {
+  id: string;
+  documentVersionId: string;
+  assignedToUserId: string;
+  assignedToName?: string;
+  status: string;
+  dueAt: string | null;
+  createdAt: string;
+}
+
+const editDocSchema = z.object({
+  title: z.string().min(1, "Title is required"),
+  description: z.string().optional(),
+  status: z.string(),
+});
+
+const textVersionSchema = z.object({
+  bodyMarkdown: z.string().min(1, "Content is required"),
+});
+
+export default function ComplianceDocDetailPage() {
+  const { id } = useParams<{ id: string }>();
+  const [, navigate] = useLocation();
+  const { user } = useAuth();
+  const { toast } = useToast();
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const [showEditDialog, setShowEditDialog] = useState(false);
+  const [showUploadDialog, setShowUploadDialog] = useState(false);
+  const [showTextVersionDialog, setShowTextVersionDialog] = useState(false);
+  const [showAssignDialog, setShowAssignDialog] = useState(false);
+  const [selectedVersionId, setSelectedVersionId] = useState<string | null>(null);
+  const [previewMode, setPreviewMode] = useState(false);
+  const [assignMode, setAssignMode] = useState<"users" | "role">("users");
+  const [selectedUserIds, setSelectedUserIds] = useState<string[]>([]);
+  const [selectedRole, setSelectedRole] = useState("");
+  const [assignDueDate, setAssignDueDate] = useState("");
+  const [uploadFile, setUploadFile] = useState<File | null>(null);
+
+  const isAdmin =
+    user?.role === "OWNER" ||
+    user?.role === "OFFICE_ADMIN" ||
+    user?.role === "COMPLIANCE_OFFICER";
+
+  const { data: doc, isLoading } = useQuery<DocDetail>({
+    queryKey: ["/api/compliance-docs", id],
+  });
+
+  const latestPublishedVersion = doc?.versions
+    ?.filter((v) => v.publishedAt)
+    .sort((a, b) => b.versionNumber - a.versionNumber)[0];
+
+  const selectedVersion = selectedVersionId
+    ? doc?.versions?.find((v) => v.id === selectedVersionId)
+    : doc?.versions?.sort((a, b) => b.versionNumber - a.versionNumber)[0];
+
+  const assignmentsVersionId = latestPublishedVersion?.id;
+
+  const { data: assignments } = useQuery<DocAssignment[]>({
+    queryKey: ["/api/compliance-doc-versions", assignmentsVersionId, "assignments"],
+    enabled: !!assignmentsVersionId && isAdmin,
+  });
+
+  const { data: staffList } = useQuery<StaffMember[]>({
+    queryKey: ["/api/staff"],
+    enabled: isAdmin && showAssignDialog,
+  });
+
+  const editForm = useForm<z.infer<typeof editDocSchema>>({
+    resolver: zodResolver(editDocSchema),
+    defaultValues: { title: "", description: "", status: "DRAFT" },
+  });
+
+  const textVersionForm = useForm<z.infer<typeof textVersionSchema>>({
+    resolver: zodResolver(textVersionSchema),
+    defaultValues: { bodyMarkdown: "" },
+  });
+
+  const updateDocMutation = useMutation({
+    mutationFn: async (values: z.infer<typeof editDocSchema>) => {
+      await apiRequest("PATCH", `/api/compliance-docs/${id}`, values);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/compliance-docs", id] });
+      queryClient.invalidateQueries({ queryKey: ["/api/compliance-docs"] });
+      toast({ title: "Document updated" });
+      setShowEditDialog(false);
+    },
+    onError: (err: any) => {
+      toast({ title: "Error", description: err.message, variant: "destructive" });
+    },
+  });
+
+  const createTextVersionMutation = useMutation({
+    mutationFn: async (values: z.infer<typeof textVersionSchema>) => {
+      await apiRequest("POST", `/api/compliance-docs/${id}/versions`, values);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/compliance-docs", id] });
+      toast({ title: "New version created" });
+      setShowTextVersionDialog(false);
+      textVersionForm.reset();
+    },
+    onError: (err: any) => {
+      toast({ title: "Error", description: err.message, variant: "destructive" });
+    },
+  });
+
+  const uploadVersionMutation = useMutation({
+    mutationFn: async (file: File) => {
+      const formData = new FormData();
+      formData.append("file", file);
+      const res = await fetch(`/api/compliance-docs/${id}/versions/upload`, {
+        method: "POST",
+        body: formData,
+        credentials: "include",
+      });
+      if (!res.ok) {
+        const text = await res.text();
+        throw new Error(text || "Upload failed");
+      }
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/compliance-docs", id] });
+      toast({ title: "Version uploaded" });
+      setShowUploadDialog(false);
+      setUploadFile(null);
+    },
+    onError: (err: any) => {
+      toast({ title: "Upload failed", description: err.message, variant: "destructive" });
+    },
+  });
+
+  const publishVersionMutation = useMutation({
+    mutationFn: async (versionId: string) => {
+      await apiRequest("PATCH", `/api/compliance-doc-versions/${versionId}/publish`);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/compliance-docs", id] });
+      queryClient.invalidateQueries({ queryKey: ["/api/compliance-docs"] });
+      toast({ title: "Version published" });
+    },
+    onError: (err: any) => {
+      toast({ title: "Error", description: err.message, variant: "destructive" });
+    },
+  });
+
+  const assignMutation = useMutation({
+    mutationFn: async () => {
+      if (!assignmentsVersionId) throw new Error("No published version to assign");
+      const body: any = {};
+      if (assignMode === "users") {
+        body.userIds = selectedUserIds;
+      } else {
+        body.role = selectedRole;
+      }
+      if (assignDueDate) body.dueAt = assignDueDate;
+      await apiRequest("POST", `/api/compliance-doc-versions/${assignmentsVersionId}/assign`, body);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/compliance-doc-versions", assignmentsVersionId, "assignments"] });
+      toast({ title: "Acknowledgment assigned" });
+      setShowAssignDialog(false);
+      setSelectedUserIds([]);
+      setSelectedRole("");
+      setAssignDueDate("");
+    },
+    onError: (err: any) => {
+      toast({ title: "Error", description: err.message, variant: "destructive" });
+    },
+  });
+
+  function openEditDialog() {
+    if (doc) {
+      editForm.reset({
+        title: doc.title,
+        description: doc.description || "",
+        status: doc.status,
+      });
+    }
+    setShowEditDialog(true);
+  }
+
+  function replaceMergeTags(text: string) {
+    let result = text;
+    for (const [tag, sample] of Object.entries(MERGE_TAG_SAMPLES)) {
+      result = result.replaceAll(tag, sample);
+    }
+    return result;
+  }
+
+  if (isLoading) {
+    return (
+      <div className="space-y-6 p-6">
+        <Skeleton className="h-8 w-64" />
+        <Skeleton className="h-48" />
+        <Skeleton className="h-96" />
+      </div>
+    );
+  }
+
+  if (!doc) return null;
+
+  const assignedCount = assignments?.length || 0;
+  const acknowledgedCount = assignments?.filter((a) => a.status === "ACKNOWLEDGED").length || 0;
+  const overdueCount = assignments?.filter((a) => a.status === "OVERDUE").length || 0;
+
+  return (
+    <div className="space-y-6 p-6" data-testid="page-doc-detail">
+      <div className="flex items-center gap-3">
+        <Button
+          variant="ghost"
+          size="icon"
+          onClick={() => navigate("/app/docs")}
+          data-testid="button-back"
+        >
+          <ArrowLeft className="h-4 w-4" />
+        </Button>
+        <div className="flex-1">
+          <div className="flex items-center gap-3 flex-wrap">
+            <h1 className="text-2xl font-bold" data-testid="text-doc-title">
+              {doc.title}
+            </h1>
+            {docStatusBadge(doc.status)}
+          </div>
+        </div>
+        {isAdmin && (
+          <Button variant="outline" onClick={openEditDialog} data-testid="button-edit-doc">
+            <Edit className="h-4 w-4 mr-2" />
+            Edit
+          </Button>
+        )}
+      </div>
+
+      <div className="grid gap-6 lg:grid-cols-3">
+        <div className="lg:col-span-2 space-y-6">
+          <Card data-testid="card-doc-info">
+            <CardContent className="p-6">
+              <div className="space-y-3">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <Badge variant="outline" data-testid="badge-doc-category">
+                    {getCategoryLabel(doc.category)}
+                  </Badge>
+                  {doc.sourceTemplateId && (
+                    <Badge variant="secondary" data-testid="badge-from-template">
+                      <BookOpen className="h-3 w-3 mr-1" />
+                      From Template
+                    </Badge>
+                  )}
+                </div>
+                {doc.description && (
+                  <p className="text-sm text-muted-foreground" data-testid="text-doc-description">
+                    {doc.description}
+                  </p>
+                )}
+                <div className="text-xs text-muted-foreground">
+                  Created: {new Date(doc.createdAt).toLocaleDateString()}
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+
+          {selectedVersion && (
+            <Card data-testid="card-content-preview">
+              <CardHeader className="flex flex-row items-center justify-between gap-2 pb-2">
+                <div>
+                  <h3 className="font-semibold">
+                    Content Preview — v{selectedVersion.versionNumber}
+                  </h3>
+                </div>
+                {selectedVersion.bodyMarkdown && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setPreviewMode(!previewMode)}
+                    data-testid="button-toggle-preview"
+                  >
+                    {previewMode ? (
+                      <>
+                        <Code className="h-4 w-4 mr-1" />
+                        Raw
+                      </>
+                    ) : (
+                      <>
+                        <Eye className="h-4 w-4 mr-1" />
+                        Preview
+                      </>
+                    )}
+                  </Button>
+                )}
+              </CardHeader>
+              <CardContent className="pt-2">
+                {selectedVersion.bodyMarkdown ? (
+                  <div
+                    className="rounded-md border p-4 text-sm whitespace-pre-wrap font-mono"
+                    data-testid="text-content-preview"
+                  >
+                    {previewMode
+                      ? replaceMergeTags(selectedVersion.bodyMarkdown)
+                      : selectedVersion.bodyMarkdown}
+                  </div>
+                ) : selectedVersion.fileName ? (
+                  <div className="flex items-center gap-3" data-testid="text-file-only">
+                    <FileText className="h-5 w-5 text-muted-foreground" />
+                    <span className="text-sm">{selectedVersion.fileName}</span>
+                    <a
+                      href={`/api/compliance-doc-versions/${selectedVersion.id}/download`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      <Button size="sm" variant="outline" data-testid="button-download-preview">
+                        <Download className="h-4 w-4 mr-1" />
+                        Download
+                      </Button>
+                    </a>
+                  </div>
+                ) : (
+                  <p className="text-sm text-muted-foreground">No content available for this version.</p>
+                )}
+              </CardContent>
+            </Card>
+          )}
+        </div>
+
+        <div className="space-y-6">
+          <Card data-testid="card-versions">
+            <CardHeader className="flex flex-row items-center justify-between gap-2 pb-2">
+              <h3 className="font-semibold">Versions</h3>
+              {isAdmin && (
+                <div className="flex gap-1">
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => setShowUploadDialog(true)}
+                    data-testid="button-upload-version"
+                  >
+                    <Upload className="h-4 w-4 mr-1" />
+                    Upload
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => setShowTextVersionDialog(true)}
+                    data-testid="button-text-version"
+                  >
+                    <Plus className="h-4 w-4 mr-1" />
+                    Text
+                  </Button>
+                </div>
+              )}
+            </CardHeader>
+            <CardContent className="pt-2">
+              {doc.versions.length === 0 ? (
+                <p className="text-sm text-muted-foreground py-4 text-center">
+                  No versions yet. Create the first version.
+                </p>
+              ) : (
+                <div className="space-y-2">
+                  {[...doc.versions]
+                    .sort((a, b) => b.versionNumber - a.versionNumber)
+                    .map((version) => (
+                      <div
+                        key={version.id}
+                        className={`rounded-md border p-3 cursor-pointer transition-colors ${
+                          selectedVersion?.id === version.id
+                            ? "border-primary bg-primary/5"
+                            : "hover-elevate"
+                        }`}
+                        onClick={() => setSelectedVersionId(version.id)}
+                        data-testid={`version-item-${version.id}`}
+                      >
+                        <div className="flex items-center justify-between gap-2 flex-wrap">
+                          <div className="flex items-center gap-2">
+                            <span className="font-medium text-sm" data-testid={`text-version-number-${version.id}`}>
+                              v{version.versionNumber}
+                            </span>
+                            {version.bodyMarkdown && (
+                              <Badge variant="outline" className="text-xs">
+                                <Code className="h-3 w-3 mr-1" />
+                                Text
+                              </Badge>
+                            )}
+                            {version.fileName && (
+                              <Badge variant="outline" className="text-xs">
+                                <FileText className="h-3 w-3 mr-1" />
+                                File
+                              </Badge>
+                            )}
+                            {version.publishedAt && (
+                              <Badge className="bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-400 text-xs no-default-hover-elevate no-default-active-elevate">
+                                <Check className="h-3 w-3 mr-1" />
+                                Published
+                              </Badge>
+                            )}
+                          </div>
+                        </div>
+                        <div className="text-xs text-muted-foreground mt-1">
+                          Created: {new Date(version.createdAt).toLocaleDateString()}
+                          {version.publishedAt && (
+                            <> | Published: {new Date(version.publishedAt).toLocaleDateString()}</>
+                          )}
+                        </div>
+                        {version.fileName && (
+                          <div className="text-xs text-muted-foreground mt-0.5 truncate">
+                            {version.fileName}
+                          </div>
+                        )}
+                        <div className="flex items-center gap-1 mt-2 flex-wrap">
+                          {!version.publishedAt && isAdmin && (
+                            <Button
+                              size="sm"
+                              variant="default"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                publishVersionMutation.mutate(version.id);
+                              }}
+                              disabled={publishVersionMutation.isPending}
+                              data-testid={`button-publish-${version.id}`}
+                            >
+                              <Check className="h-3 w-3 mr-1" />
+                              Publish
+                            </Button>
+                          )}
+                          {version.fileName && (
+                            <a
+                              href={`/api/compliance-doc-versions/${version.id}/download`}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              onClick={(e) => e.stopPropagation()}
+                            >
+                              <Button size="sm" variant="outline" data-testid={`button-download-${version.id}`}>
+                                <Download className="h-3 w-3 mr-1" />
+                                Download
+                              </Button>
+                            </a>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                </div>
+              )}
+            </CardContent>
+          </Card>
+
+          {isAdmin && (
+            <Card data-testid="card-assignments">
+              <CardHeader className="flex flex-row items-center justify-between gap-2 pb-2">
+                <h3 className="font-semibold">Acknowledgments</h3>
+                <Button
+                  size="sm"
+                  onClick={() => setShowAssignDialog(true)}
+                  disabled={!latestPublishedVersion}
+                  data-testid="button-assign-ack"
+                >
+                  <Send className="h-4 w-4 mr-1" />
+                  Assign
+                </Button>
+              </CardHeader>
+              <CardContent className="pt-2">
+                {!latestPublishedVersion ? (
+                  <p className="text-sm text-muted-foreground py-2">
+                    Publish a version before assigning acknowledgments.
+                  </p>
+                ) : (
+                  <div className="space-y-3">
+                    <div className="grid grid-cols-3 gap-2 text-center">
+                      <div className="rounded-md border p-2">
+                        <p className="text-lg font-bold" data-testid="text-assigned-count">{assignedCount}</p>
+                        <p className="text-xs text-muted-foreground">Assigned</p>
+                      </div>
+                      <div className="rounded-md border p-2">
+                        <p className="text-lg font-bold text-green-600 dark:text-green-400" data-testid="text-ack-count">{acknowledgedCount}</p>
+                        <p className="text-xs text-muted-foreground">Acknowledged</p>
+                      </div>
+                      <div className="rounded-md border p-2">
+                        <p className="text-lg font-bold text-red-600 dark:text-red-400" data-testid="text-overdue-count">{overdueCount}</p>
+                        <p className="text-xs text-muted-foreground">Overdue</p>
+                      </div>
+                    </div>
+                    {assignments && assignments.length > 0 && (
+                      <div className="space-y-1 max-h-48 overflow-y-auto">
+                        {assignments.map((a) => (
+                          <div
+                            key={a.id}
+                            className="flex items-center justify-between gap-2 rounded-md px-3 py-1.5 text-sm bg-muted/50"
+                            data-testid={`assignment-${a.id}`}
+                          >
+                            <span className="truncate">{a.assignedToName || a.assignedToUserId}</span>
+                            <Badge
+                              variant={a.status === "ACKNOWLEDGED" ? "default" : a.status === "OVERDUE" ? "destructive" : "secondary"}
+                              className={a.status === "ACKNOWLEDGED" ? "bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-400 no-default-hover-elevate no-default-active-elevate" : ""}
+                            >
+                              {a.status}
+                            </Badge>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          )}
+        </div>
+      </div>
+
+      <Dialog open={showEditDialog} onOpenChange={setShowEditDialog}>
+        <DialogContent data-testid="dialog-edit-doc">
+          <DialogHeader>
+            <DialogTitle>Edit Document</DialogTitle>
+          </DialogHeader>
+          <Form {...editForm}>
+            <form
+              onSubmit={editForm.handleSubmit((values) => updateDocMutation.mutate(values))}
+              className="space-y-4"
+            >
+              <FormField
+                control={editForm.control}
+                name="title"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Title</FormLabel>
+                    <FormControl>
+                      <Input {...field} data-testid="input-edit-title" />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+              <FormField
+                control={editForm.control}
+                name="description"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Description</FormLabel>
+                    <FormControl>
+                      <Textarea {...field} data-testid="input-edit-description" />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+              <FormField
+                control={editForm.control}
+                name="status"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Status</FormLabel>
+                    <Select onValueChange={field.onChange} value={field.value}>
+                      <FormControl>
+                        <SelectTrigger data-testid="select-edit-status">
+                          <SelectValue />
+                        </SelectTrigger>
+                      </FormControl>
+                      <SelectContent>
+                        <SelectItem value="DRAFT">Draft</SelectItem>
+                        <SelectItem value="PUBLISHED">Published</SelectItem>
+                        <SelectItem value="ARCHIVED">Archived</SelectItem>
+                      </SelectContent>
+                    </Select>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+              <DialogFooter>
+                <Button type="button" variant="outline" onClick={() => setShowEditDialog(false)} data-testid="button-cancel-edit">
+                  Cancel
+                </Button>
+                <Button type="submit" disabled={updateDocMutation.isPending} data-testid="button-save-edit">
+                  Save Changes
+                </Button>
+              </DialogFooter>
+            </form>
+          </Form>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={showUploadDialog} onOpenChange={setShowUploadDialog}>
+        <DialogContent data-testid="dialog-upload-version">
+          <DialogHeader>
+            <DialogTitle>Upload New Version</DialogTitle>
+            <DialogDescription>Upload a PDF or DOCX file as a new version of this document.</DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4">
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".pdf,.docx,.doc"
+              onChange={(e) => setUploadFile(e.target.files?.[0] || null)}
+              className="block w-full text-sm file:mr-4 file:rounded-md file:border-0 file:bg-primary file:px-4 file:py-2 file:text-sm file:font-semibold file:text-primary-foreground"
+              data-testid="input-upload-file"
+            />
+            {uploadFile && (
+              <p className="text-sm text-muted-foreground">
+                Selected: {uploadFile.name} ({(uploadFile.size / 1024).toFixed(1)} KB)
+              </p>
+            )}
+          </div>
+          <DialogFooter>
+            <Button
+              variant="outline"
+              onClick={() => {
+                setShowUploadDialog(false);
+                setUploadFile(null);
+              }}
+              data-testid="button-cancel-upload"
+            >
+              Cancel
+            </Button>
+            <Button
+              onClick={() => uploadFile && uploadVersionMutation.mutate(uploadFile)}
+              disabled={!uploadFile || uploadVersionMutation.isPending}
+              data-testid="button-submit-upload"
+            >
+              <Upload className="h-4 w-4 mr-2" />
+              Upload
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={showTextVersionDialog} onOpenChange={setShowTextVersionDialog}>
+        <DialogContent className="max-w-2xl" data-testid="dialog-text-version">
+          <DialogHeader>
+            <DialogTitle>Create Text Version</DialogTitle>
+            <DialogDescription>Write or paste markdown content for a new version.</DialogDescription>
+          </DialogHeader>
+          <Form {...textVersionForm}>
+            <form
+              onSubmit={textVersionForm.handleSubmit((values) =>
+                createTextVersionMutation.mutate(values)
+              )}
+              className="space-y-4"
+            >
+              <div className="flex items-start gap-2 rounded-md border p-3 bg-muted/50">
+                <Tag className="h-4 w-4 text-muted-foreground shrink-0 mt-0.5" />
+                <div>
+                  <p className="text-xs font-medium mb-1">Available Merge Tags</p>
+                  <div className="flex flex-wrap gap-1">
+                    {MERGE_TAGS.map((tag) => (
+                      <Badge
+                        key={tag}
+                        variant="outline"
+                        className="text-xs font-mono cursor-pointer"
+                        onClick={() => {
+                          const current = textVersionForm.getValues("bodyMarkdown");
+                          textVersionForm.setValue("bodyMarkdown", current + tag);
+                        }}
+                        data-testid={`merge-tag-${tag}`}
+                      >
+                        {tag}
+                      </Badge>
+                    ))}
+                  </div>
+                </div>
+              </div>
+              <FormField
+                control={textVersionForm.control}
+                name="bodyMarkdown"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Content</FormLabel>
+                    <FormControl>
+                      <Textarea
+                        {...field}
+                        rows={12}
+                        className="font-mono text-sm"
+                        placeholder="Enter policy content with merge tags..."
+                        data-testid="input-body-markdown"
+                      />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+              <DialogFooter>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setShowTextVersionDialog(false)}
+                  data-testid="button-cancel-text-version"
+                >
+                  Cancel
+                </Button>
+                <Button
+                  type="submit"
+                  disabled={createTextVersionMutation.isPending}
+                  data-testid="button-submit-text-version"
+                >
+                  Create Version
+                </Button>
+              </DialogFooter>
+            </form>
+          </Form>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={showAssignDialog} onOpenChange={setShowAssignDialog}>
+        <DialogContent data-testid="dialog-assign">
+          <DialogHeader>
+            <DialogTitle>Assign Acknowledgment</DialogTitle>
+            <DialogDescription>
+              Assign staff to acknowledge the latest published version of this document.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4">
+            <div className="flex gap-2">
+              <Button
+                variant={assignMode === "users" ? "default" : "outline"}
+                size="sm"
+                onClick={() => setAssignMode("users")}
+                data-testid="button-assign-by-users"
+              >
+                <Users className="h-4 w-4 mr-1" />
+                By Users
+              </Button>
+              <Button
+                variant={assignMode === "role" ? "default" : "outline"}
+                size="sm"
+                onClick={() => setAssignMode("role")}
+                data-testid="button-assign-by-role"
+              >
+                By Role
+              </Button>
+            </div>
+
+            {assignMode === "users" ? (
+              <div className="space-y-2 max-h-48 overflow-y-auto">
+                {staffList?.map((staff) => (
+                  <label
+                    key={staff.id}
+                    className="flex items-center gap-2 rounded-md px-3 py-2 cursor-pointer hover-elevate"
+                    data-testid={`staff-option-${staff.id}`}
+                  >
+                    <Checkbox
+                      checked={selectedUserIds.includes(staff.id)}
+                      onCheckedChange={(checked) => {
+                        if (checked) {
+                          setSelectedUserIds([...selectedUserIds, staff.id]);
+                        } else {
+                          setSelectedUserIds(selectedUserIds.filter((uid) => uid !== staff.id));
+                        }
+                      }}
+                    />
+                    <span className="text-sm">{staff.name}</span>
+                    <span className="text-xs text-muted-foreground ml-auto">{staff.role}</span>
+                  </label>
+                ))}
+              </div>
+            ) : (
+              <Select value={selectedRole} onValueChange={setSelectedRole}>
+                <SelectTrigger data-testid="select-assign-role">
+                  <SelectValue placeholder="Select role" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="OWNER">Owner</SelectItem>
+                  <SelectItem value="OFFICE_ADMIN">Office Admin</SelectItem>
+                  <SelectItem value="COMPLIANCE_OFFICER">Compliance Officer</SelectItem>
+                  <SelectItem value="STAFF">Staff</SelectItem>
+                </SelectContent>
+              </Select>
+            )}
+
+            <div>
+              <label className="text-sm font-medium">Due Date (optional)</label>
+              <Input
+                type="date"
+                value={assignDueDate}
+                onChange={(e) => setAssignDueDate(e.target.value)}
+                className="mt-1"
+                data-testid="input-assign-due-date"
+              />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setShowAssignDialog(false)} data-testid="button-cancel-assign">
+              Cancel
+            </Button>
+            <Button
+              onClick={() => assignMutation.mutate()}
+              disabled={
+                assignMutation.isPending ||
+                (assignMode === "users" && selectedUserIds.length === 0) ||
+                (assignMode === "role" && !selectedRole)
+              }
+              data-testid="button-submit-assign"
+            >
+              <Send className="h-4 w-4 mr-2" />
+              Assign
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}

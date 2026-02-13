@@ -670,12 +670,16 @@ export async function registerRoutes(
       const securitySchema = z.object({
         require2FA: z.boolean().optional(),
         inviteExpiryDays: z.number().min(1).max(90).optional(),
+        phone: z.string().optional(),
+        email: z.string().optional(),
       });
       const data = securitySchema.parse(req.body);
 
       const updateData: Record<string, any> = {};
       if (data.require2FA !== undefined) updateData.require2FA = data.require2FA;
       if (data.inviteExpiryDays !== undefined) updateData.inviteExpiryDays = data.inviteExpiryDays;
+      if (data.phone !== undefined) updateData.phone = data.phone;
+      if (data.email !== undefined) updateData.email = data.email;
 
       const updated = await storage.updateOrganization(req.session.orgId!, updateData);
 
@@ -3361,6 +3365,520 @@ export async function registerRoutes(
       res.json({ success: true, exportId: exportJob.id });
     } catch (err: any) {
       res.status(400).json({ message: err.message });
+    }
+  });
+
+  // ========== A) PLATFORM ADMIN - POLICY TEMPLATES ==========
+
+  app.get("/api/admin/policy-templates", requirePlatformAdmin, async (req, res) => {
+    try {
+      const templates = await storage.getAllPolicyTemplates();
+      const result = await Promise.all(templates.map(async (t) => {
+        const latestVersion = await storage.getLatestPolicyTemplateVersion(t.id);
+        return { ...t, latestVersion: latestVersion || null };
+      }));
+      res.json(result);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.post("/api/admin/policy-templates", requirePlatformAdmin, async (req, res) => {
+    try {
+      const { title, category, description, bodyMarkdown } = req.body;
+      if (!title || !category) {
+        return res.status(400).json({ message: "title and category are required" });
+      }
+      const template = await storage.createPolicyTemplate({
+        title,
+        category,
+        description: description || null,
+        status: "ACTIVE",
+        createdByUserId: req.session.userId!,
+      });
+      const version = await storage.createPolicyTemplateVersion({
+        templateId: template.id,
+        versionNumber: 1,
+        bodyMarkdown: bodyMarkdown || null,
+        createdByUserId: req.session.userId!,
+      });
+      await storage.createAuditEvent({
+        orgId: req.session.orgId || "PLATFORM",
+        actorUserId: req.session.userId!,
+        type: "POLICY_TEMPLATE_CREATED",
+        metadata: { templateId: template.id, title },
+      });
+      res.json({ ...template, versions: [version] });
+    } catch (err: any) {
+      res.status(400).json({ message: err.message });
+    }
+  });
+
+  app.get("/api/admin/policy-templates/:id", requirePlatformAdmin, async (req, res) => {
+    try {
+      const template = await storage.getPolicyTemplate(req.params.id);
+      if (!template) return res.status(404).json({ message: "Template not found" });
+      const versions = await storage.getPolicyTemplateVersionsByTemplate(template.id);
+      res.json({ ...template, versions });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.patch("/api/admin/policy-templates/:id", requirePlatformAdmin, async (req, res) => {
+    try {
+      const template = await storage.getPolicyTemplate(req.params.id);
+      if (!template) return res.status(404).json({ message: "Template not found" });
+      const { title, description, status } = req.body;
+      const updates: any = {};
+      if (title !== undefined) updates.title = title;
+      if (description !== undefined) updates.description = description;
+      if (status !== undefined) updates.status = status;
+      const updated = await storage.updatePolicyTemplate(template.id, updates);
+      await storage.createAuditEvent({
+        orgId: req.session.orgId || "PLATFORM",
+        actorUserId: req.session.userId!,
+        type: "POLICY_TEMPLATE_UPDATED",
+        metadata: { templateId: template.id, updates },
+      });
+      res.json(updated);
+    } catch (err: any) {
+      res.status(400).json({ message: err.message });
+    }
+  });
+
+  app.post("/api/admin/policy-templates/:id/versions", requirePlatformAdmin, async (req, res) => {
+    try {
+      const template = await storage.getPolicyTemplate(req.params.id);
+      if (!template) return res.status(404).json({ message: "Template not found" });
+      const existingVersions = await storage.getPolicyTemplateVersionsByTemplate(template.id);
+      const nextVersion = existingVersions.length + 1;
+      const { bodyMarkdown } = req.body;
+      const version = await storage.createPolicyTemplateVersion({
+        templateId: template.id,
+        versionNumber: nextVersion,
+        bodyMarkdown: bodyMarkdown || null,
+        createdByUserId: req.session.userId!,
+      });
+      res.json(version);
+    } catch (err: any) {
+      res.status(400).json({ message: err.message });
+    }
+  });
+
+  app.post("/api/admin/policy-templates/:id/versions/upload", requirePlatformAdmin, upload.single("file"), async (req, res) => {
+    try {
+      const template = await storage.getPolicyTemplate(req.params.id);
+      if (!template) return res.status(404).json({ message: "Template not found" });
+      if (!req.file) return res.status(400).json({ message: "No file uploaded" });
+      const existingVersions = await storage.getPolicyTemplateVersionsByTemplate(template.id);
+      const nextVersion = existingVersions.length + 1;
+      const objectPath = await uploadToObjectStorage(req.file.buffer, req.file.originalname, req.file.mimetype);
+      const version = await storage.createPolicyTemplateVersion({
+        templateId: template.id,
+        versionNumber: nextVersion,
+        fileKey: objectPath,
+        fileName: req.file.originalname,
+        fileMimeType: req.file.mimetype,
+        fileSize: req.file.size,
+        createdByUserId: req.session.userId!,
+      });
+      res.json(version);
+    } catch (err: any) {
+      res.status(400).json({ message: err.message });
+    }
+  });
+
+  // ========== B) TENANT - COMPLIANCE DOCUMENTS ==========
+
+  app.get("/api/compliance-docs", requireAuth, checkOrgStatus, async (req, res) => {
+    try {
+      const docs = await storage.getComplianceDocsByOrg(req.session.orgId!);
+      res.json(docs);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.post("/api/compliance-docs", requireRole("OWNER", "OFFICE_ADMIN", "COMPLIANCE_OFFICER"), checkOrgStatus, async (req, res) => {
+    try {
+      const { title, category, description } = req.body;
+      if (!title || !category) {
+        return res.status(400).json({ message: "title and category are required" });
+      }
+      const doc = await storage.createComplianceDoc({
+        orgId: req.session.orgId!,
+        title,
+        category,
+        description: description || null,
+        status: "DRAFT",
+        createdByUserId: req.session.userId!,
+      });
+      const version = await storage.createComplianceDocVersion({
+        documentId: doc.id,
+        versionNumber: 1,
+        createdByUserId: req.session.userId!,
+      });
+      await storage.createAuditEvent({
+        orgId: req.session.orgId!,
+        actorUserId: req.session.userId!,
+        type: "COMPLIANCE_DOC_CREATED",
+        metadata: { documentId: doc.id, title },
+      });
+      res.json({ ...doc, versions: [version] });
+    } catch (err: any) {
+      res.status(400).json({ message: err.message });
+    }
+  });
+
+  app.get("/api/compliance-docs/:id", requireAuth, checkOrgStatus, async (req, res) => {
+    try {
+      const doc = await storage.getComplianceDoc(req.params.id);
+      if (!doc || doc.orgId !== req.session.orgId) {
+        return res.status(404).json({ message: "Document not found" });
+      }
+      const versions = await storage.getComplianceDocVersionsByDoc(doc.id);
+      res.json({ ...doc, versions });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.patch("/api/compliance-docs/:id", requireRole("OWNER", "OFFICE_ADMIN", "COMPLIANCE_OFFICER"), checkOrgStatus, async (req, res) => {
+    try {
+      const doc = await storage.getComplianceDoc(req.params.id);
+      if (!doc || doc.orgId !== req.session.orgId) {
+        return res.status(404).json({ message: "Document not found" });
+      }
+      const { title, description, status } = req.body;
+      const updates: any = {};
+      if (title !== undefined) updates.title = title;
+      if (description !== undefined) updates.description = description;
+      if (status !== undefined) updates.status = status;
+      const updated = await storage.updateComplianceDoc(doc.id, updates);
+      res.json(updated);
+    } catch (err: any) {
+      res.status(400).json({ message: err.message });
+    }
+  });
+
+  app.post("/api/compliance-docs/:id/versions", requireRole("OWNER", "OFFICE_ADMIN", "COMPLIANCE_OFFICER"), checkOrgStatus, async (req, res) => {
+    try {
+      const doc = await storage.getComplianceDoc(req.params.id);
+      if (!doc || doc.orgId !== req.session.orgId) {
+        return res.status(404).json({ message: "Document not found" });
+      }
+      const existingVersions = await storage.getComplianceDocVersionsByDoc(doc.id);
+      const nextVersion = existingVersions.length + 1;
+      const { bodyMarkdown } = req.body;
+      const version = await storage.createComplianceDocVersion({
+        documentId: doc.id,
+        versionNumber: nextVersion,
+        bodyMarkdown: bodyMarkdown || null,
+        createdByUserId: req.session.userId!,
+      });
+      await storage.createAuditEvent({
+        orgId: req.session.orgId!,
+        actorUserId: req.session.userId!,
+        type: "COMPLIANCE_DOC_VERSION_CREATED",
+        metadata: { documentId: doc.id, versionId: version.id, versionNumber: nextVersion },
+      });
+      res.json(version);
+    } catch (err: any) {
+      res.status(400).json({ message: err.message });
+    }
+  });
+
+  app.post("/api/compliance-docs/:id/versions/upload", requireRole("OWNER", "OFFICE_ADMIN", "COMPLIANCE_OFFICER"), upload.single("file"), checkOrgStatus, async (req, res) => {
+    try {
+      const doc = await storage.getComplianceDoc(req.params.id);
+      if (!doc || doc.orgId !== req.session.orgId) {
+        return res.status(404).json({ message: "Document not found" });
+      }
+      if (!req.file) return res.status(400).json({ message: "No file uploaded" });
+      const existingVersions = await storage.getComplianceDocVersionsByDoc(doc.id);
+      const nextVersion = existingVersions.length + 1;
+      const objectPath = await uploadToObjectStorage(req.file.buffer, req.file.originalname, req.file.mimetype);
+      const version = await storage.createComplianceDocVersion({
+        documentId: doc.id,
+        versionNumber: nextVersion,
+        fileKey: objectPath,
+        fileName: req.file.originalname,
+        fileMimeType: req.file.mimetype,
+        fileSize: req.file.size,
+        createdByUserId: req.session.userId!,
+      });
+      await storage.createAuditEvent({
+        orgId: req.session.orgId!,
+        actorUserId: req.session.userId!,
+        type: "COMPLIANCE_DOC_VERSION_CREATED",
+        metadata: { documentId: doc.id, versionId: version.id, versionNumber: nextVersion, fileName: req.file.originalname },
+      });
+      res.json(version);
+    } catch (err: any) {
+      res.status(400).json({ message: err.message });
+    }
+  });
+
+  app.patch("/api/compliance-doc-versions/:id/publish", requireRole("OWNER", "OFFICE_ADMIN", "COMPLIANCE_OFFICER"), checkOrgStatus, async (req, res) => {
+    try {
+      const version = await storage.getComplianceDocVersion(req.params.id);
+      if (!version) return res.status(404).json({ message: "Version not found" });
+      const doc = await storage.getComplianceDoc(version.documentId);
+      if (!doc || doc.orgId !== req.session.orgId) {
+        return res.status(404).json({ message: "Document not found" });
+      }
+      const updated = await storage.updateComplianceDocVersion(version.id, { publishedAt: new Date() } as any);
+      await storage.updateComplianceDoc(doc.id, { status: "PUBLISHED" } as any);
+      await storage.createAuditEvent({
+        orgId: req.session.orgId!,
+        actorUserId: req.session.userId!,
+        type: "COMPLIANCE_DOC_VERSION_PUBLISHED",
+        metadata: { documentId: doc.id, versionId: version.id },
+      });
+      res.json(updated);
+    } catch (err: any) {
+      res.status(400).json({ message: err.message });
+    }
+  });
+
+  app.get("/api/compliance-doc-versions/:id/download", requireAuth, checkOrgStatus, async (req, res) => {
+    try {
+      const version = await storage.getComplianceDocVersion(req.params.id);
+      if (!version) return res.status(404).json({ message: "Version not found" });
+      const doc = await storage.getComplianceDoc(version.documentId);
+      if (!doc || doc.orgId !== req.session.orgId) {
+        return res.status(404).json({ message: "Document not found" });
+      }
+      if (!version.fileKey) {
+        return res.status(404).json({ message: "No file attached to this version" });
+      }
+      const { buffer, contentType } = await downloadFromObjectStorage(version.fileKey);
+      res.setHeader("Content-Type", contentType);
+      res.setHeader("Content-Disposition", `attachment; filename="${version.fileName || 'download'}"`);
+      res.send(buffer);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  // ========== C) TENANT - VIEW PLATFORM TEMPLATES ==========
+
+  app.get("/api/policy-templates", requireAuth, checkOrgStatus, async (req, res) => {
+    try {
+      const templates = await storage.getActivePolicyTemplates();
+      const result = await Promise.all(templates.map(async (t) => {
+        const latestVersion = await storage.getLatestPolicyTemplateVersion(t.id);
+        return { ...t, latestVersion: latestVersion || null };
+      }));
+      res.json(result);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.get("/api/policy-templates/:id", requireAuth, checkOrgStatus, async (req, res) => {
+    try {
+      const template = await storage.getPolicyTemplate(req.params.id);
+      if (!template || template.status !== "ACTIVE") {
+        return res.status(404).json({ message: "Template not found" });
+      }
+      const latestVersion = await storage.getLatestPolicyTemplateVersion(template.id);
+      res.json({ ...template, latestVersion: latestVersion || null });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.post("/api/policy-templates/:id/import", requireRole("OWNER", "OFFICE_ADMIN", "COMPLIANCE_OFFICER"), checkOrgStatus, async (req, res) => {
+    try {
+      const template = await storage.getPolicyTemplate(req.params.id);
+      if (!template || template.status !== "ACTIVE") {
+        return res.status(404).json({ message: "Template not found" });
+      }
+      const latestVersion = await storage.getLatestPolicyTemplateVersion(template.id);
+      const doc = await storage.createComplianceDoc({
+        orgId: req.session.orgId!,
+        title: template.title,
+        category: template.category,
+        description: template.description || null,
+        status: "DRAFT",
+        sourceTemplateId: template.id,
+        sourceTemplateVersionId: latestVersion?.id || null,
+        createdByUserId: req.session.userId!,
+      });
+      const version = await storage.createComplianceDocVersion({
+        documentId: doc.id,
+        versionNumber: 1,
+        bodyMarkdown: latestVersion?.bodyMarkdown || null,
+        createdByUserId: req.session.userId!,
+      });
+      await storage.createAuditEvent({
+        orgId: req.session.orgId!,
+        actorUserId: req.session.userId!,
+        type: "COMPLIANCE_DOC_CREATED",
+        metadata: { documentId: doc.id, title: template.title, importedFromTemplateId: template.id },
+      });
+      res.json({ ...doc, versions: [version] });
+    } catch (err: any) {
+      res.status(400).json({ message: err.message });
+    }
+  });
+
+  // ========== D) ACKNOWLEDGMENT ROUTES ==========
+
+  app.post("/api/compliance-doc-versions/:id/assign", requireRole("OWNER", "OFFICE_ADMIN", "COMPLIANCE_OFFICER"), checkOrgStatus, async (req, res) => {
+    try {
+      const version = await storage.getComplianceDocVersion(req.params.id);
+      if (!version) return res.status(404).json({ message: "Version not found" });
+      const doc = await storage.getComplianceDoc(version.documentId);
+      if (!doc || doc.orgId !== req.session.orgId) {
+        return res.status(404).json({ message: "Document not found" });
+      }
+      const { userIds, role, dueAt } = req.body;
+      const parsedDueAt = dueAt ? new Date(dueAt) : null;
+      let targetUserIds: string[] = [];
+      if (userIds && Array.isArray(userIds)) {
+        targetUserIds = userIds;
+      } else if (role) {
+        const orgUsers = await storage.getUsersByOrg(req.session.orgId!);
+        targetUserIds = orgUsers
+          .filter((u) => u.isActive && u.role === role)
+          .map((u) => u.id);
+      } else {
+        return res.status(400).json({ message: "userIds or role is required" });
+      }
+      const created: any[] = [];
+      for (const uid of targetUserIds) {
+        const existing = await storage.getDocAckAssignmentByUserAndVersion(uid, version.id);
+        if (existing) continue;
+        const assignment = await storage.createDocAckAssignment({
+          orgId: req.session.orgId!,
+          documentVersionId: version.id,
+          assignedToUserId: uid,
+          assignedByUserId: req.session.userId!,
+          dueAt: parsedDueAt,
+          status: "ASSIGNED",
+        });
+        created.push(assignment);
+      }
+      await storage.createAuditEvent({
+        orgId: req.session.orgId!,
+        actorUserId: req.session.userId!,
+        type: "DOC_ACK_ASSIGNED",
+        metadata: { documentId: doc.id, versionId: version.id, assignedCount: created.length },
+      });
+      res.json({ assigned: created.length, assignments: created });
+    } catch (err: any) {
+      res.status(400).json({ message: err.message });
+    }
+  });
+
+  app.get("/api/compliance-doc-versions/:id/assignments", requireAuth, checkOrgStatus, async (req, res) => {
+    try {
+      const version = await storage.getComplianceDocVersion(req.params.id);
+      if (!version) return res.status(404).json({ message: "Version not found" });
+      const doc = await storage.getComplianceDoc(version.documentId);
+      if (!doc || doc.orgId !== req.session.orgId) {
+        return res.status(404).json({ message: "Document not found" });
+      }
+      const assignments = await storage.getDocAckAssignmentsByVersion(version.id);
+      res.json(assignments);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.get("/api/doc-assignments/mine", requireAuth, checkOrgStatus, async (req, res) => {
+    try {
+      const assignments = await storage.getDocAckAssignmentsByUser(req.session.userId!);
+      res.json(assignments);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.post("/api/doc-assignments/:id/acknowledge", requireAuth, checkOrgStatus, async (req, res) => {
+    try {
+      const assignment = await storage.getDocAckAssignment(req.params.id);
+      if (!assignment || assignment.assignedToUserId !== req.session.userId) {
+        return res.status(404).json({ message: "Assignment not found" });
+      }
+      await storage.updateDocAckAssignment(assignment.id, { status: "ACKNOWLEDGED" } as any);
+      const ack = await storage.createDocAcknowledgement({
+        orgId: assignment.orgId,
+        documentVersionId: assignment.documentVersionId,
+        userId: req.session.userId!,
+        ipAddress: (req.ip || req.headers["x-forwarded-for"] as string) || null,
+        userAgent: req.headers["user-agent"] || null,
+      });
+      await storage.createAuditEvent({
+        orgId: assignment.orgId,
+        actorUserId: req.session.userId!,
+        type: "DOC_ACKNOWLEDGED",
+        metadata: { assignmentId: assignment.id, documentVersionId: assignment.documentVersionId },
+      });
+      res.json(ack);
+    } catch (err: any) {
+      res.status(400).json({ message: err.message });
+    }
+  });
+
+  app.get("/api/doc-acknowledgements", requireAuth, checkOrgStatus, async (req, res) => {
+    try {
+      const acks = await storage.getDocAcknowledgementsByOrg(req.session.orgId!);
+      res.json(acks);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  // ========== E) BRANDING ==========
+
+  app.post("/api/org/logo", requireRole("OWNER", "OFFICE_ADMIN"), upload.single("logo"), checkOrgStatus, async (req, res) => {
+    try {
+      if (!req.file) return res.status(400).json({ message: "No file uploaded" });
+      const orgId = req.session.orgId!;
+      const org = await storage.getOrganization(orgId);
+      if (!org) return res.status(404).json({ message: "Organization not found" });
+      if (org.logoKey) {
+        await deleteFromObjectStorage(org.logoKey).catch(() => {});
+      }
+      const uniqueId = crypto.randomUUID();
+      const safeName = req.file.originalname.replace(/[^a-zA-Z0-9._-]/g, '_');
+      const objectPath = `${getPrivateObjectDir()}/logos/${orgId}-${uniqueId}-${safeName}`;
+      const { bucketName, objectName } = parseObjectPath(objectPath);
+      const bucket = objectStorageClient.bucket(bucketName);
+      const file = bucket.file(objectName);
+      await file.save(req.file.buffer, { contentType: req.file.mimetype });
+      await storage.updateOrganization(orgId, { logoKey: objectPath } as any);
+      res.json({ logoKey: objectPath });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.get("/api/org/logo", requireAuth, checkOrgStatus, async (req, res) => {
+    try {
+      const org = await storage.getOrganization(req.session.orgId!);
+      if (!org || !org.logoKey) return res.status(404).json({ message: "No logo found" });
+      const { buffer, contentType } = await downloadFromObjectStorage(org.logoKey);
+      res.setHeader("Content-Type", contentType);
+      res.send(buffer);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.delete("/api/org/logo", requireRole("OWNER", "OFFICE_ADMIN"), checkOrgStatus, async (req, res) => {
+    try {
+      const org = await storage.getOrganization(req.session.orgId!);
+      if (!org || !org.logoKey) return res.status(404).json({ message: "No logo found" });
+      await deleteFromObjectStorage(org.logoKey);
+      await storage.updateOrganization(org.id, { logoKey: null } as any);
+      res.json({ ok: true });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
     }
   });
 

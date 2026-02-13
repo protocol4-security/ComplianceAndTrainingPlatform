@@ -895,6 +895,372 @@ async function backfillEvidenceGuidance() {
   }
 }
 
+async function seedPolicyTemplates() {
+  const existing = await storage.getAllPolicyTemplates();
+  if (existing.length > 0) {
+    console.log("Policy templates already exist, skipping...");
+    return;
+  }
+
+  console.log("Seeding policy templates...");
+
+  const templates: { title: string; category: string; description: string; body: string }[] = [
+    {
+      title: "HIPAA Privacy Policy",
+      category: "HIPAA_PRIVACY",
+      description: "Professional privacy policy template for dental practices covering PHI use, disclosure, and patient rights.",
+      body: `## HIPAA Privacy Policy
+
+### Purpose
+This policy establishes guidelines for the use and protection of Protected Health Information (PHI) at {{practice_name}}, located at {{practice_address}}. All workforce members must comply with this policy effective {{date}}.
+
+### Scope
+This policy applies to all employees, contractors, and volunteers of {{practice_name}} who access, use, or disclose PHI in any form.
+
+### Use and Disclosure of PHI
+- PHI may be used or disclosed for Treatment, Payment, and Healthcare Operations (TPO) without patient authorization
+- All other uses and disclosures require written patient authorization
+- De-identified information is not subject to these restrictions
+- Verify the identity and authority of persons requesting PHI before disclosure
+
+### Patient Rights
+Patients of {{practice_name}} have the right to:
+- Access and obtain copies of their health records
+- Request amendments to their health information
+- Receive an accounting of disclosures made outside of TPO
+- Request restrictions on certain uses and disclosures
+- Request confidential communications via alternative means
+
+### Minimum Necessary Standard
+Workforce members must limit PHI access, use, and disclosure to the minimum amount necessary to accomplish the intended purpose. Role-based access controls are enforced in all electronic systems.
+
+### Business Associates
+{{practice_name}} maintains Business Associate Agreements (BAAs) with all vendors and partners who access PHI on behalf of the practice. Contact {{practice_email}} for questions regarding vendor agreements.
+
+### Breach Notification
+In the event of a breach of unsecured PHI, {{practice_name}} will notify affected individuals, HHS, and (when applicable) the media in accordance with HIPAA requirements. Report suspected breaches to the Privacy Officer immediately.
+
+### Complaints
+Patients or workforce members may file a complaint regarding privacy practices by contacting {{practice_name}} at {{practice_phone}} or {{practice_email}}. No retaliation will be taken against any person who files a complaint.
+
+### Responsible Party
+The Privacy Officer of {{practice_name}} is responsible for the development, implementation, and maintenance of this policy. Last reviewed: {{date}}.`,
+    },
+    {
+      title: "HIPAA Security Policy",
+      category: "HIPAA_SECURITY",
+      description: "Security safeguards for protecting electronic Protected Health Information (ePHI) in dental practices.",
+      body: `## HIPAA Security Policy
+
+### Purpose
+This policy defines the administrative, physical, and technical safeguards that {{practice_name}} implements to protect electronic Protected Health Information (ePHI). Effective date: {{date}}.
+
+### Administrative Safeguards
+- A designated Security Officer oversees all security operations
+- Workforce members receive security training within 30 days of hire and annually thereafter
+- Access to ePHI is granted based on job role and minimum necessary requirements
+- Terminated employees have access revoked within 24 hours
+
+### Physical Safeguards
+- Workstations displaying ePHI are positioned away from public view
+- Server rooms and network equipment at {{practice_address}} are secured with restricted access
+- Portable devices containing ePHI must be encrypted and physically secured when not in use
+- Printed PHI is disposed of in designated shred bins
+
+### Technical Safeguards
+- Unique user IDs and strong passwords are required for all system access
+- Multi-factor authentication is enabled for remote access and administrative accounts
+- Automatic session timeout is configured after 10 minutes of inactivity
+- All ePHI transmitted over public networks is encrypted using TLS 1.2 or higher
+
+### Risk Assessment
+{{practice_name}} conducts a comprehensive risk assessment annually and whenever significant changes occur to systems or operations. Findings are documented and remediation plans are tracked to completion.
+
+### Incident Response
+All suspected security incidents must be reported immediately to the Security Officer at {{practice_email}} or {{practice_phone}}. Incidents are investigated, documented, and resolved per the Incident Response Procedure.
+
+### Workforce Training
+All workforce members of {{practice_name}} complete security awareness training covering password hygiene, phishing recognition, device security, and proper handling of ePHI.
+
+### Documentation
+All security policies, procedures, risk assessments, and incident reports are retained for a minimum of six years. Last reviewed: {{date}}, {{year}}.`,
+    },
+    {
+      title: "Incident Response Procedure",
+      category: "INCIDENT_RESPONSE",
+      description: "Step-by-step procedures for handling data breaches and security incidents in dental practices.",
+      body: `## Incident Response Procedure
+
+### Purpose
+This procedure provides {{practice_name}} workforce members with clear steps for identifying, reporting, and responding to security incidents and potential breaches of PHI. Contact {{practice_phone}} for immediate assistance.
+
+### Incident Classification
+- **Level 1 (Low):** Minor policy violation with no PHI exposure (e.g., unlocked workstation)
+- **Level 2 (Medium):** Potential PHI exposure affecting a limited number of individuals (e.g., misdirected fax or email)
+- **Level 3 (High):** Confirmed breach affecting multiple individuals or involving sensitive data (e.g., ransomware, stolen device)
+
+### Reporting Procedures
+- All workforce members must report suspected incidents to the Privacy/Security Officer immediately
+- Reports can be made verbally, by email to {{practice_email}}, or through the internal reporting system
+- Do not attempt to investigate or remediate independently
+
+### Investigation Steps
+- The Security Officer will assess the scope, affected systems, and individuals impacted
+- Preserve all evidence including logs, emails, screenshots, and affected devices
+- Interview involved parties and document findings
+- Determine whether the incident constitutes a reportable breach
+
+### Notification Requirements
+If a breach is confirmed, {{practice_name}} will:
+- Notify affected individuals within 60 days of discovery
+- Report to HHS via the breach notification portal
+- Notify media outlets if 500 or more individuals are affected in a single jurisdiction
+
+### Documentation
+All incidents are logged with date, time, description, individuals involved, PHI affected, containment actions, and resolution. Records are retained for six years.
+
+### Recovery Procedures
+- Restore affected systems from verified clean backups
+- Reset compromised credentials and review access controls
+- Implement additional safeguards to prevent recurrence
+
+### Post-Incident Review
+Within 30 days of resolution, {{practice_name}} conducts a post-incident review to identify root causes, evaluate response effectiveness, and update policies and training as needed. Reviewed {{date}}.`,
+    },
+    {
+      title: "Workforce Sanctions Policy",
+      category: "SANCTIONS",
+      description: "Disciplinary policy for HIPAA violations and non-compliance by workforce members.",
+      body: `## Workforce Sanctions Policy
+
+### Purpose
+This policy establishes consistent and fair disciplinary measures for workforce members of {{practice_name}} who violate HIPAA regulations, privacy and security policies, or related procedures. Effective {{date}}.
+
+### Covered Persons
+This policy applies to all employees, contractors, volunteers, and any other persons whose conduct is under the direct control of {{practice_name}}, located at {{practice_address}}.
+
+### Types of Violations
+- **Unintentional:** Accidental disclosure or access without malicious intent
+- **Negligent:** Failure to follow established policies and procedures
+- **Intentional:** Deliberate unauthorized access, use, or disclosure of PHI
+- **Repeat Offenses:** Multiple violations regardless of category
+
+### Sanctions Schedule
+- **Verbal Warning:** First minor or unintentional violation with documented counseling
+- **Written Warning:** Second minor violation or first negligent violation
+- **Suspension:** Serious or repeated negligent violations; pending investigation of intentional violations
+- **Termination:** Intentional violations, pattern of non-compliance, or any violation resulting in significant harm
+
+### Investigation Process
+- All reported violations are investigated by the Privacy/Security Officer
+- The workforce member is informed of the allegation and given an opportunity to respond
+- Findings and recommendations are documented and reviewed with management
+- Sanctions are applied consistently regardless of position or tenure
+
+### Documentation
+All sanctions are documented including the violation, investigation findings, sanction applied, and any corrective actions required. Records are maintained confidentially for a minimum of six years.
+
+### Appeals
+Workforce members may appeal a sanction in writing to the practice administrator within 10 business days. Appeals are reviewed and a final determination is communicated within 15 business days. Contact {{practice_email}} for details.
+
+### Training Requirements
+Following any sanction, the workforce member must complete targeted retraining on the relevant policy area before resuming full duties. {{practice_name}} tracks all retraining completion. Reviewed {{year}}.`,
+    },
+    {
+      title: "Acceptable Use Policy",
+      category: "AUP",
+      description: "Technology and information systems usage policy for dental practice workforce members.",
+      body: `## Acceptable Use Policy
+
+### Purpose
+This policy defines acceptable and prohibited uses of information technology resources at {{practice_name}}. All workforce members must read, understand, and comply with this policy. Effective {{date}}.
+
+### Scope
+This policy applies to all employees, contractors, and volunteers who access {{practice_name}} computer systems, networks, email, internet, and mobile devices at {{practice_address}} or remotely.
+
+### Authorized Use
+- Practice information systems are provided for business purposes related to patient care, operations, and administration
+- Limited personal use is permitted provided it does not interfere with work duties or violate any policy
+
+### Prohibited Activities
+- Accessing, downloading, or distributing inappropriate, offensive, or illegal content
+- Installing unauthorized software or applications on practice devices
+- Sharing login credentials or using another person's account
+- Circumventing security controls, firewalls, or access restrictions
+- Connecting unauthorized devices to the practice network
+
+### Password Requirements
+- Passwords must be at least 12 characters with a mix of uppercase, lowercase, numbers, and symbols
+- Passwords must be changed every 90 days and may not be reused within 12 cycles
+- Never write down or share passwords; use the approved password manager
+
+### Email and Internet Usage
+- Do not send PHI via unencrypted email; use the approved secure messaging system
+- Be cautious of phishing emails; report suspicious messages to IT immediately
+- Do not use personal email accounts for practice business
+
+### Mobile Devices
+- Practice-approved mobile devices must have encryption, passcode lock, and remote wipe capability enabled
+- Do not store PHI on personal mobile devices unless explicitly authorized
+- Report lost or stolen devices to {{practice_phone}} immediately
+
+### Social Media
+- Do not post any patient information, photos, or identifiable details on social media
+- Do not represent {{practice_name}} on social media without authorization
+
+### Monitoring
+{{practice_name}} reserves the right to monitor all activity on practice-owned systems and networks. Users should have no expectation of privacy when using practice resources.
+
+### Violations
+Violations of this policy may result in disciplinary action up to and including termination. Report concerns to {{practice_email}}. Reviewed {{year}}.`,
+    },
+    {
+      title: "OSHA Exposure Control Plan",
+      category: "OSHA_EXPOSURE_CONTROL",
+      description: "Bloodborne pathogen exposure control plan for dental practices per OSHA standards.",
+      body: `## OSHA Exposure Control Plan
+
+### Purpose
+This plan establishes procedures to eliminate or minimize employee exposure to bloodborne pathogens at {{practice_name}}, in compliance with OSHA standard 29 CFR 1910.1030. Effective {{date}}.
+
+### Exposure Determination
+The following job classifications at {{practice_name}} involve occupational exposure to blood or other potentially infectious materials (OPIM):
+- Dentists and dental specialists
+- Dental hygienists and dental assistants
+- Front desk staff who handle contaminated instruments or materials
+
+### Universal Precautions
+All blood and OPIM are treated as if known to be infectious. Universal precautions are observed at all times in clinical areas of {{practice_address}}.
+
+### Engineering Controls
+- Sharps containers are placed at each operatory and disposal area
+- Self-sheathing needles and safety devices are used where available
+- Instrument cassettes are used for transport to minimize handling
+
+### Work Practice Controls
+- Hands are washed immediately after glove removal and contact with blood or OPIM
+- Eating, drinking, and applying cosmetics are prohibited in clinical areas
+- Contaminated needles are never recapped by hand using a two-handed technique
+
+### PPE (Personal Protective Equipment)
+{{practice_name}} provides appropriate PPE at no cost, including gloves, masks, protective eyewear, and gowns. PPE is selected based on the anticipated exposure.
+
+### Hepatitis B Vaccination
+The Hepatitis B vaccine series is offered to all employees with occupational exposure within 10 days of hire at no cost. Employees may decline in writing.
+
+### Post-Exposure Evaluation
+Following an exposure incident, {{practice_name}} provides a confidential medical evaluation, post-exposure prophylaxis as recommended, and follow-up testing. Report incidents immediately to {{practice_phone}}.
+
+### Training
+All employees with occupational exposure receive training at hire and annually. Training covers exposure risks, prevention methods, PPE use, and emergency procedures.
+
+### Recordkeeping
+Exposure incident reports, training records, and medical records are maintained per OSHA requirements. Medical records are retained for duration of employment plus 30 years. Contact {{practice_email}} for questions. Reviewed {{year}}.`,
+    },
+    {
+      title: "Hazard Communication Program",
+      category: "OSHA_HAZCOM",
+      description: "Chemical hazard communication program (GHS-aligned) for dental practices.",
+      body: `## Hazard Communication Program
+
+### Purpose
+This program ensures that all employees of {{practice_name}} are informed about hazardous chemicals in the workplace in compliance with OSHA's Hazard Communication Standard (29 CFR 1910.1200) and the Globally Harmonized System (GHS). Effective {{date}}.
+
+### Scope
+This program covers all hazardous chemicals used at {{practice_address}}, including dental materials, disinfectants, sterilization chemicals, laboratory chemicals, and cleaning products.
+
+### Safety Data Sheets (SDS)
+- An SDS is maintained for every hazardous chemical on-site
+- SDS binders are accessible to all employees in the designated location at all times during work shifts
+- SDS are updated when new chemicals are introduced or manufacturers provide revised sheets
+
+### Container Labeling
+- All containers of hazardous chemicals are labeled with the product identifier, signal word, hazard statements, pictograms, and manufacturer information
+- Secondary containers must be labeled with product name and applicable hazards
+- Labels must not be removed or defaced
+
+### Hazardous Chemical Inventory
+{{practice_name}} maintains a current inventory of all hazardous chemicals present in the workplace. The inventory is reviewed and updated at least annually and whenever new products are introduced.
+
+### Employee Training
+All employees receive hazard communication training at hire and when new hazards are introduced. Training covers:
+- Location and availability of the written program and SDS
+- How to read and interpret SDS and container labels
+- Physical and health hazards of chemicals in the work area
+- Protective measures and emergency procedures
+
+### Non-Routine Tasks
+Before performing non-routine tasks involving hazardous chemicals, employees receive additional training on the specific hazards and required precautions. Contact {{practice_phone}} for guidance.
+
+### Contractors
+Outside contractors working at {{practice_name}} are informed of hazardous chemicals they may encounter. Contractors must provide SDS for any hazardous chemicals they bring on-site. Contact {{practice_email}} for coordination. Reviewed {{year}}.`,
+    },
+    {
+      title: "PPE & Infection Control",
+      category: "OSHA_INFECTION_CONTROL",
+      description: "Personal protective equipment and infection prevention and control procedures for dental practices.",
+      body: `## PPE & Infection Control Policy
+
+### Purpose
+This policy establishes infection prevention and control procedures and PPE requirements for {{practice_name}} to protect patients and workforce members from infectious disease transmission. Effective {{date}}.
+
+### Standard Precautions
+Standard precautions are applied to all patient care activities at {{practice_address}}. All blood, body fluids, non-intact skin, and mucous membranes are treated as potentially infectious.
+
+### Hand Hygiene
+- Perform hand hygiene before and after every patient contact
+- Use alcohol-based hand rub (60-95% alcohol) or wash with soap and water for at least 20 seconds
+- Wash with soap and water when hands are visibly soiled or after contact with blood/OPIM
+
+### PPE Selection and Use
+- **Gloves:** Wear during all patient care procedures; change between patients
+- **Masks:** Wear surgical masks during procedures that generate splashes or sprays; replace when visibly soiled or damp
+- **Protective Eyewear:** Wear during procedures with potential for splashes, sprays, or aerosols
+- **Gowns:** Wear when clothing contamination is anticipated
+- Remove PPE in proper sequence to avoid self-contamination
+
+### Instrument Processing
+- Critical instruments are cleaned, packaged, and sterilized by steam autoclave after each use
+- Sterilization is verified with biological indicators (spore tests) at least weekly
+- Semi-critical items are sterilized or high-level disinfected per manufacturer instructions
+
+### Surface Disinfection
+- Clinical contact surfaces are cleaned and disinfected with EPA-registered hospital-grade disinfectant between patients
+- Use surface barriers on difficult-to-clean surfaces and replace between patients
+- Housekeeping surfaces are cleaned on a regular schedule using appropriate products
+
+### Waste Management
+- Regulated medical waste (sharps, blood-soaked items) is placed in designated containers
+- Sharps containers are replaced when three-quarters full
+- Waste disposal follows local, state, and federal regulations
+
+### Respiratory Hygiene
+- Post respiratory hygiene signage in patient waiting areas
+- Provide tissues and no-touch receptacles for patients with respiratory symptoms
+- Encourage symptomatic patients to wear a mask in common areas
+
+### Training
+All workforce members of {{practice_name}} receive infection control training at hire and annually. Training includes hand hygiene, PPE use, instrument processing, and exposure management. Contact {{practice_email}} or {{practice_phone}} for questions. Reviewed {{year}}.`,
+    },
+  ];
+
+  for (const t of templates) {
+    const template = await storage.createPolicyTemplate({
+      title: t.title,
+      category: t.category,
+      description: t.description,
+      status: "ACTIVE",
+    });
+    await storage.createPolicyTemplateVersion({
+      templateId: template.id,
+      versionNumber: 1,
+      bodyMarkdown: t.body,
+    });
+  }
+
+  console.log(`Seeded ${templates.length} policy templates with initial versions.`);
+}
+
 export async function seedDatabase() {
   const platformAdmin = await storage.getUserByEmail("platform@protocol4.com");
   if (!platformAdmin) {
@@ -922,6 +1288,7 @@ export async function seedDatabase() {
     console.log("Seed data already exists, skipping demo org...");
     await seedLibraryModules();
     await seedComplianceTaskTemplates(existing.orgId, existing.id);
+    await seedPolicyTemplates();
     await seedCompliantOrg();
     return;
   }
@@ -1104,6 +1471,7 @@ export async function seedDatabase() {
   await storage.createAuditEvent({ orgId: org.id, actorUserId: admin.id, type: "CERTIFICATE_GENERATED", metadata: { module: "HIPAA Fundamentals", user: admin.name } });
 
   await seedComplianceTaskTemplates(org.id, owner.id);
+  await seedPolicyTemplates();
 
   console.log("Seed data created successfully!");
 

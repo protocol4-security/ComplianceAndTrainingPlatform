@@ -34,12 +34,17 @@ import TaskDetailPage from "@/pages/task-detail";
 import AdminDashboardPage from "@/pages/admin-dashboard";
 import AdminTenantsPage from "@/pages/admin-tenants";
 import AdminTenantDetailPage from "@/pages/admin-tenant-detail";
+import AdminPolicyTemplatesPage from "@/pages/admin-policy-templates";
+import AdminPolicyTemplateDetailPage from "@/pages/admin-policy-template-detail";
 import ForgotPasswordPage from "@/pages/forgot-password";
 import ResetPasswordPage from "@/pages/reset-password";
 import AcceptInvitePage from "@/pages/accept-invite";
 import Verify2FAPage from "@/pages/verify-2fa";
 import ForceChangePasswordPage from "@/pages/force-change-password";
 import VerifyEmailPage from "@/pages/verify-email";
+import ComplianceDocsPage from "@/pages/compliance-docs";
+import ComplianceDocDetailPage from "@/pages/compliance-doc-detail";
+import MyDocsPage from "@/pages/my-docs";
 import NotFound from "@/pages/not-found";
 
 function LoadingSkeleton() {
@@ -138,11 +143,16 @@ function Router() {
       <Route path="/app/tracker">{() => <ProtectedRoute component={TrainingTrackerPage} />}</Route>
       <Route path="/app/tasks">{() => <ProtectedRoute component={TasksPage} />}</Route>
       <Route path="/app/tasks/:id">{() => <ProtectedRoute component={TaskDetailPage} />}</Route>
+      <Route path="/app/docs/assigned">{() => <ProtectedRoute component={MyDocsPage} />}</Route>
+      <Route path="/app/docs/:id">{() => <ProtectedRoute component={ComplianceDocDetailPage} />}</Route>
+      <Route path="/app/docs">{() => <ProtectedRoute component={ComplianceDocsPage} />}</Route>
       <Route path="/app/settings">{() => <ProtectedRoute component={SettingsPage} />}</Route>
       <Route path="/app/billing">{() => <ProtectedRoute component={BillingPage} />}</Route>
       <Route path="/admin">{() => <AdminRoute component={AdminDashboardPage} />}</Route>
       <Route path="/admin/tenants">{() => <AdminRoute component={AdminTenantsPage} />}</Route>
       <Route path="/admin/tenants/:orgId">{() => <AdminRoute component={AdminTenantDetailPage} />}</Route>
+      <Route path="/admin/policy-templates">{() => <AdminRoute component={AdminPolicyTemplatesPage} />}</Route>
+      <Route path="/admin/policy-templates/:templateId">{() => <AdminRoute component={AdminPolicyTemplateDetailPage} />}</Route>
       <Route component={NotFound} />
     </Switch>
   );

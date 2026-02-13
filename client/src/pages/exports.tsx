@@ -4,12 +4,22 @@ import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Download, Loader2, Package, FileArchive } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest } from "@/lib/queryClient";
 import type { ExportJob } from "@shared/schema";
+
+const EXPORT_SECTIONS = [
+  { key: "trainingRecords", label: "Training Records" },
+  { key: "complianceDocuments", label: "Compliance Documents" },
+  { key: "certificates", label: "Certificates" },
+  { key: "staffRoster", label: "Staff Roster" },
+  { key: "policies", label: "Policies" },
+  { key: "acknowledgmentLogs", label: "Acknowledgment Logs" },
+] as const;
 
 export default function ExportsPage() {
   const { toast } = useToast();
@@ -20,12 +30,26 @@ export default function ExportsPage() {
     return d.toISOString().split("T")[0];
   });
   const [dateTo, setDateTo] = useState(() => new Date().toISOString().split("T")[0]);
+  const [selectedSections, setSelectedSections] = useState<Record<string, boolean>>(() => {
+    const defaults: Record<string, boolean> = {};
+    EXPORT_SECTIONS.forEach((s) => { defaults[s.key] = true; });
+    return defaults;
+  });
+
+  const toggleSection = (key: string) => {
+    setSelectedSections((prev) => ({ ...prev, [key]: !prev[key] }));
+  };
+
+  const selectedCount = Object.values(selectedSections).filter(Boolean).length;
 
   const { data: exports, isLoading } = useQuery<ExportJob[]>({ queryKey: ["/api/exports"] });
 
   const exportMutation = useMutation({
     mutationFn: async () => {
-      const res = await apiRequest("POST", "/api/exports", { dateFrom, dateTo });
+      const sections = Object.entries(selectedSections)
+        .filter(([, v]) => v)
+        .map(([k]) => k);
+      const res = await apiRequest("POST", "/api/exports", { dateFrom, dateTo, sections });
       return res.json();
     },
     onSuccess: () => {
@@ -67,6 +91,24 @@ export default function ExportsPage() {
           </div>
         </CardHeader>
         <CardContent className="space-y-4">
+          <div>
+            <label className="mb-2 block text-sm font-medium">Include in Export</label>
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+              {EXPORT_SECTIONS.map((section) => (
+                <label
+                  key={section.key}
+                  className="flex items-center gap-2 cursor-pointer text-sm"
+                  data-testid={`checkbox-section-${section.key}`}
+                >
+                  <Checkbox
+                    checked={selectedSections[section.key]}
+                    onCheckedChange={() => toggleSection(section.key)}
+                  />
+                  {section.label}
+                </label>
+              ))}
+            </div>
+          </div>
           <div className="flex flex-wrap items-end gap-4">
             <div>
               <label className="mb-1 block text-sm font-medium">Date From</label>
@@ -86,9 +128,9 @@ export default function ExportsPage() {
                 data-testid="input-date-to"
               />
             </div>
-            <Button onClick={() => exportMutation.mutate()} disabled={exportMutation.isPending} data-testid="button-generate-export">
+            <Button onClick={() => exportMutation.mutate()} disabled={exportMutation.isPending || selectedCount === 0} data-testid="button-generate-export">
               {exportMutation.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Download className="mr-2 h-4 w-4" />}
-              Generate Export
+              Generate Export ({selectedCount})
             </Button>
           </div>
         </CardContent>
