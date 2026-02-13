@@ -593,6 +593,11 @@ export default function StaffDetailPage() {
                       <p className="font-medium text-sm truncate" data-testid={`text-doc-title-${da.id}`}>
                         {da.documentTitle || "Untitled Document"}
                       </p>
+                      {da.versionNumber != null && (
+                        <Badge variant="outline" className="text-xs shrink-0" data-testid={`badge-doc-version-${da.id}`}>
+                          v{da.versionNumber}
+                        </Badge>
+                      )}
                     </div>
                     <div className="mt-1 flex flex-wrap items-center gap-2">
                       {da.status === "ACKNOWLEDGED" ? (

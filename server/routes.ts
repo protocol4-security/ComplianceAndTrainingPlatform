@@ -1735,16 +1735,29 @@ export async function registerRoutes(
       const data = assignTrainingSchema.parse(req.body);
       const created = [];
 
+      const isSingleUser = data.userIds.length === 1;
+      let skipped = 0;
+
       for (const userId of data.userIds) {
         const user = await storage.getUser(userId);
         if (!user || user.orgId !== req.session.orgId) continue;
 
         const existing = await storage.getAssignmentByUserAndModule(userId, data.moduleTemplateId);
-        if (existing && existing.status === "COMPLETED") continue;
+        if (existing && existing.status === "COMPLETED") {
+          if (isSingleUser) {
+            return res.status(400).json({ message: "User has already completed this module" });
+          }
+          skipped++;
+          continue;
+        }
         if (existing) {
+          if (isSingleUser) {
+            return res.status(400).json({ message: "User already assigned module" });
+          }
           await storage.updateAssignment(existing.id, {
             dueDate: data.dueDate ? new Date(data.dueDate) : undefined,
           });
+          skipped++;
           continue;
         }
 
@@ -4009,6 +4022,44 @@ export async function registerRoutes(
         metadata: { documentId: doc.id, versionId: version.id },
       });
       res.json(updated);
+    } catch (err: any) {
+      res.status(400).json({ message: err.message });
+    }
+  });
+
+  app.delete("/api/compliance-doc-versions/:id", requireRole("OWNER", "OFFICE_ADMIN", "COMPLIANCE_OFFICER"), checkOrgStatus, async (req, res) => {
+    try {
+      const version = await storage.getComplianceDocVersion(req.params.id);
+      if (!version) return res.status(404).json({ message: "Version not found" });
+      const doc = await storage.getComplianceDoc(version.documentId);
+      if (!doc || doc.orgId !== req.session.orgId) {
+        return res.status(404).json({ message: "Document not found" });
+      }
+      const allVersions = await storage.getComplianceDocVersionsByDoc(doc.id);
+      if (allVersions.length <= 1) {
+        return res.status(400).json({ message: "Cannot delete the only version of a document. Delete the entire document instead." });
+      }
+      const assignments = await storage.getDocAckAssignmentsByVersion(version.id);
+      if (assignments.length > 0) {
+        return res.status(400).json({ message: "Cannot delete a version that has been assigned to users. Remove assignments first." });
+      }
+      const acknowledgements = await storage.getDocAcknowledgementsByVersion(version.id);
+      if (acknowledgements.length > 0) {
+        return res.status(400).json({ message: "Cannot delete a version that has acknowledgements." });
+      }
+      if (version.fileKey) {
+        try {
+          await deleteFromObjectStorage(version.fileKey);
+        } catch {}
+      }
+      await storage.deleteComplianceDocVersion(version.id);
+      await storage.createAuditEvent({
+        orgId: req.session.orgId!,
+        actorUserId: req.session.userId!,
+        type: "COMPLIANCE_DOC_VERSION_DELETED",
+        metadata: { documentId: doc.id, versionNumber: version.versionNumber },
+      });
+      res.json({ success: true });
     } catch (err: any) {
       res.status(400).json({ message: err.message });
     }

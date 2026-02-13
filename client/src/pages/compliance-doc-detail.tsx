@@ -48,6 +48,8 @@ import {
   Tag,
   UserPlus,
   CalendarClock,
+  Trash2,
+  Loader2,
 } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { useToast } from "@/hooks/use-toast";
@@ -234,6 +236,7 @@ export default function ComplianceDocDetailPage() {
   const [showTextVersionDialog, setShowTextVersionDialog] = useState(false);
   const [showAssignDialog, setShowAssignDialog] = useState(false);
   const [selectedVersionId, setSelectedVersionId] = useState<string | null>(null);
+  const [deletingVersionId, setDeletingVersionId] = useState<string | null>(null);
   const [previewMode, setPreviewMode] = useState(false);
   const [assignMode, setAssignMode] = useState<"office" | "roles" | "users">("office");
   const [selectedUserIds, setSelectedUserIds] = useState<string[]>([]);
@@ -380,6 +383,24 @@ export default function ComplianceDocDetailPage() {
     },
     onError: (err: any) => {
       toast({ title: "Error", description: err.message, variant: "destructive" });
+    },
+  });
+
+  const deleteVersionMutation = useMutation({
+    mutationFn: async (versionId: string) => {
+      setDeletingVersionId(versionId);
+      await apiRequest("DELETE", `/api/compliance-doc-versions/${versionId}`);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/compliance-docs", id] });
+      queryClient.invalidateQueries({ queryKey: ["/api/compliance-docs"] });
+      setSelectedVersionId(null);
+      setDeletingVersionId(null);
+      toast({ title: "Version deleted" });
+    },
+    onError: (err: any) => {
+      setDeletingVersionId(null);
+      toast({ title: "Cannot delete version", description: err.message, variant: "destructive" });
     },
   });
 
@@ -910,6 +931,28 @@ export default function ComplianceDocDetailPage() {
                                 Download
                               </Button>
                             </a>
+                          )}
+                          {isAdmin && (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              className="text-destructive"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                if (confirm(`Delete version v${version.versionNumber}? This cannot be undone.`)) {
+                                  deleteVersionMutation.mutate(version.id);
+                                }
+                              }}
+                              disabled={deletingVersionId !== null}
+                              data-testid={`button-delete-version-${version.id}`}
+                            >
+                              {deletingVersionId === version.id ? (
+                                <Loader2 className="h-3 w-3 mr-1 animate-spin" />
+                              ) : (
+                                <Trash2 className="h-3 w-3 mr-1" />
+                              )}
+                              Delete
+                            </Button>
                           )}
                         </div>
                       </div>

@@ -117,6 +117,50 @@ function formatFileSize(bytes: number) {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+const CSV_TEMPLATES: Record<string, { fileName: string; headers: string[]; exampleRows: string[][] }> = {
+  "Upload BAA tracking spreadsheet": {
+    fileName: "BAA_Tracking_Template.csv",
+    headers: ["Vendor Name", "BAA Status", "BAA Expiration Date", "Type of PHI Accessed", "Date Last Reviewed", "Notes"],
+    exampleRows: [
+      ["Example IT Provider", "Current", "12/31/2026", "ePHI - Patient Records", "01/15/2026", "Annual review completed"],
+      ["Example Billing Service", "Expired", "06/30/2025", "Billing & Claims Data", "03/01/2025", "Renewal in progress"],
+      ["Example Cloud Storage", "Current", "09/15/2026", "Backup Data", "01/15/2026", ""],
+    ],
+  },
+  "Upload updated chemical inventory list": {
+    fileName: "Chemical_Inventory_Template.csv",
+    headers: ["Product Name", "Manufacturer", "SDS Available (Yes/No)", "Location Stored", "Quantity on Hand", "Date Last Reviewed", "Notes"],
+    exampleRows: [
+      ["Glutaraldehyde Solution", "3M", "Yes", "Sterilization Room Cabinet A", "2 bottles", "01/15/2026", "Cold sterilant"],
+      ["Isopropyl Alcohol 70%", "Fisher Scientific", "Yes", "Treatment Room B", "4 bottles", "01/15/2026", "Surface disinfectant"],
+      ["Sodium Hypochlorite 5.25%", "Clorox", "Yes", "Utility Room", "1 gallon", "01/15/2026", "General disinfectant"],
+    ],
+  },
+  "Verify fire extinguisher inspections are current": {
+    fileName: "Fire_Extinguisher_Inspection_Log.csv",
+    headers: ["Extinguisher Location", "Extinguisher Type", "Inspection Date", "Inspector Name", "Pass/Fail", "Next Inspection Due", "Notes"],
+    exampleRows: [
+      ["Front Reception Area", "ABC Dry Chemical", "01/15/2026", "John Smith", "Pass", "02/15/2026", "Monthly visual inspection"],
+      ["Treatment Room 1", "ABC Dry Chemical", "01/15/2026", "John Smith", "Pass", "02/15/2026", "Gauge in green zone"],
+      ["Kitchen/Break Room", "Class K", "01/15/2026", "Fire Safety Co.", "Pass", "01/15/2027", "Annual professional inspection"],
+    ],
+  },
+};
+
+function downloadCsvTemplate(label: string) {
+  const template = CSV_TEMPLATES[label];
+  if (!template) return;
+  const rows = [template.headers, ...template.exampleRows];
+  const csvContent = rows.map(row => row.map(cell => `"${cell.replace(/"/g, '""')}"`).join(",")).join("\n");
+  const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = template.fileName;
+  link.click();
+  URL.revokeObjectURL(url);
+}
+
 export default function TaskDetailPage() {
   const { id } = useParams<{ id: string }>();
   const [, navigate] = useLocation();
@@ -440,21 +484,34 @@ export default function TaskDetailPage() {
                       </p>
                     )}
                   </div>
-                  {item.evidence.length === 0 && (
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() => {
-                        setUploadingItemId(item.id);
-                        fileInputRef.current?.click();
-                      }}
-                      disabled={uploadEvidenceMutation.isPending}
-                      data-testid={`button-upload-evidence-${item.id}`}
-                    >
-                      <Upload className="h-3 w-3 mr-1" />
-                      Upload
-                    </Button>
-                  )}
+                  <div className="flex items-center gap-1 shrink-0">
+                    {CSV_TEMPLATES[item.label] && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => downloadCsvTemplate(item.label)}
+                        data-testid={`button-download-template-${item.id}`}
+                      >
+                        <Download className="h-3 w-3 mr-1" />
+                        Template
+                      </Button>
+                    )}
+                    {item.evidence.length === 0 && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => {
+                          setUploadingItemId(item.id);
+                          fileInputRef.current?.click();
+                        }}
+                        disabled={uploadEvidenceMutation.isPending}
+                        data-testid={`button-upload-evidence-${item.id}`}
+                      >
+                        <Upload className="h-3 w-3 mr-1" />
+                        Upload
+                      </Button>
+                    )}
+                  </div>
                 </div>
 
                 {uploadEvidenceMutation.isPending && uploadingItemId === item.id && uploadProgress !== null && (

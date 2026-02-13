@@ -865,8 +865,8 @@ const evidenceGuidanceMap: Record<string, string> = {
   "Upload updated NPP document": "Upload your current Notice of Privacy Practices (NPP). Must include: effective date, uses/disclosures of PHI, patient rights, breach notification procedures, and privacy officer contact information. PDF format preferred.",
   "Renew or update expired BAAs": "Upload signed copies of any renewed or updated Business Associate Agreements. Each BAA should identify the vendor, scope of PHI access, security obligations, and breach notification requirements.",
   "Upload BAA tracking spreadsheet": "Upload a spreadsheet or document listing all vendors with PHI access. Include: vendor name, BAA status (current/expired), expiration date, type of PHI accessed, and date last reviewed. CSV, Excel, or PDF format.",
-  "Export training completion report": "Upload a training completion report showing all staff members, their assigned HIPAA modules, completion dates, and quiz scores. Can be exported from the Training page in Protocol4 or uploaded as a separate document.",
-  "Export BBP training completion records": "Upload Bloodborne Pathogen training completion records for all at-risk employees. Should include: employee name, job classification, training date, and trainer name. PDF or spreadsheet format.",
+  "Export training completion report": "Upload a training completion report showing all staff members, their assigned HIPAA modules, completion dates, and quiz scores. Tip: You can export these records from the Audit Pack Exports page under Compliance. Wait until all staff show fully compliant on the readiness bar before exporting for a complete report.",
+  "Export BBP training completion records": "Upload Bloodborne Pathogen training completion records for all at-risk employees. Should include: employee name, job classification, training date, and trainer name. Tip: You can export these records from the Audit Pack Exports page under Compliance. Wait until all staff show fully compliant on the readiness bar before exporting for a complete report.",
   "Upload updated chemical inventory list": "Upload a complete inventory of all hazardous chemicals in your office. Include: product name, manufacturer, SDS availability status, location stored, and date last reviewed. Spreadsheet or PDF format.",
   "Verify fire extinguisher inspections are current": "Upload fire extinguisher inspection tags or a log showing monthly visual inspections and annual professional inspections. Include: extinguisher location, inspection date, inspector name, and pass/fail status.",
   "Upload updated emergency action plan": "Upload your current Emergency Action Plan document. Should include: evacuation routes, assembly points, emergency contacts, staff role assignments, and date of last drill. PDF format preferred.",
@@ -1818,7 +1818,7 @@ const complianceTaskSeeds: TaskTemplateSeed[] = [
     checklist: [
       { label: "Confirm all active staff have current-year HIPAA training assignments", requiresEvidence: false },
       { label: "Follow up with staff who have incomplete training", requiresEvidence: false },
-      { label: "Export training completion report", requiresEvidence: true, evidenceGuidance: "Upload a training completion report showing all staff members, their assigned HIPAA modules, completion dates, and quiz scores. Can be exported from the Training page in Protocol4 or uploaded as a separate document." },
+      { label: "Export training completion report", requiresEvidence: true, evidenceGuidance: "Upload a training completion report showing all staff members, their assigned HIPAA modules, completion dates, and quiz scores. Tip: You can export these records from the Audit Pack Exports page under Compliance. Wait until all staff show fully compliant on the readiness bar before exporting for a complete report." },
       { label: "Document any staff exemptions or extensions", requiresEvidence: false },
     ],
   },
@@ -1845,7 +1845,7 @@ const complianceTaskSeeds: TaskTemplateSeed[] = [
     checklist: [
       { label: "Identify all employees with occupational exposure", requiresEvidence: false },
       { label: "Confirm BBP training completed for all at-risk staff", requiresEvidence: false },
-      { label: "Export BBP training completion records", requiresEvidence: true, evidenceGuidance: "Upload Bloodborne Pathogen training completion records for all at-risk employees. Should include: employee name, job classification, training date, and trainer name. PDF or spreadsheet format." },
+      { label: "Export BBP training completion records", requiresEvidence: true, evidenceGuidance: "Upload Bloodborne Pathogen training completion records for all at-risk employees. Should include: employee name, job classification, training date, and trainer name. Tip: You can export these records from the Audit Pack Exports page under Compliance. Wait until all staff show fully compliant on the readiness bar before exporting for a complete report." },
       { label: "Document any training deficiencies and remediation plan", requiresEvidence: false },
     ],
   },

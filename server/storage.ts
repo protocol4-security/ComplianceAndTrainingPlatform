@@ -179,6 +179,7 @@ export interface IStorage {
   getLatestComplianceDocVersion(documentId: string): Promise<ComplianceDocumentVersion | undefined>;
   updateComplianceDocVersion(id: string, data: Partial<InsertComplianceDocumentVersion>): Promise<ComplianceDocumentVersion>;
 
+  deleteComplianceDocVersion(id: string): Promise<void>;
   createDocAckAssignment(data: InsertDocAckAssignment): Promise<DocAckAssignment>;
   getDocAckAssignmentsByVersion(documentVersionId: string): Promise<DocAckAssignment[]>;
   getDocAckAssignmentsByOrg(orgId: string): Promise<DocAckAssignment[]>;
@@ -792,6 +793,10 @@ export class DatabaseStorage implements IStorage {
   async updateComplianceDocVersion(id: string, data: Partial<InsertComplianceDocumentVersion>): Promise<ComplianceDocumentVersion> {
     const [result] = await db.update(complianceDocumentVersions).set(data).where(eq(complianceDocumentVersions.id, id)).returning();
     return result;
+  }
+
+  async deleteComplianceDocVersion(id: string): Promise<void> {
+    await db.delete(complianceDocumentVersions).where(eq(complianceDocumentVersions.id, id));
   }
 
   async createDocAckAssignment(data: InsertDocAckAssignment): Promise<DocAckAssignment> {
