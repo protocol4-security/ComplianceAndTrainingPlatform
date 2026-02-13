@@ -61,7 +61,7 @@ export default function StaffPage() {
 
   const addForm = useForm<InviteForm>({
     resolver: zodResolver(inviteStaffSchema),
-    defaultValues: { name: "", email: "", role: "STAFF", jobFunction: "Assistant", provisioningMode: "INVITE_LINK" },
+    defaultValues: { name: "", email: "", role: "STAFF", jobFunction: "Assistant", provisioningMode: "INVITE_LINK", hireDate: "" },
   });
 
   const inviteMutation = useMutation({
@@ -493,6 +493,13 @@ export default function StaffPage() {
                       </FormItem>
                     )} />
                   </div>
+                  <FormField control={addForm.control} name="hireDate" render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>Hire Date (optional)</FormLabel>
+                      <FormControl><Input type="date" {...field} data-testid="input-staff-hire-date" /></FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )} />
                   <Button type="submit" className="w-full" disabled={inviteMutation.isPending} data-testid="button-submit-staff">
                     {inviteMutation.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
                     Add Staff Member

@@ -462,6 +462,7 @@ export const inviteStaffSchema = z.object({
   role: z.enum(["OFFICE_ADMIN", "COMPLIANCE_OFFICER", "STAFF"]),
   jobFunction: z.string().min(1, "Job function required"),
   provisioningMode: z.enum(["INVITE_LINK", "TEMP_PASSWORD"]).default("INVITE_LINK"),
+  hireDate: z.string().optional(),
 });
 
 export const assignTrainingSchema = z.object({
