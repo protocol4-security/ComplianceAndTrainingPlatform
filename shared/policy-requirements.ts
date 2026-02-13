@@ -51,11 +51,11 @@ export const MINIMUM_REQUIRED_POLICIES: PolicyRequirement[] = [
     description: "Defines who has access to PHI and electronic systems, and how access is granted, modified, and revoked.",
     remediationSteps: [
       "Go to Compliance Tracker \u2192 Policies tab",
-      "Create a new policy for Workforce Security & Access Control",
-      "Define access control procedures specific to your practice",
+      "Import the Workforce Security & Access Control template or create a new policy",
+      "Customize access control procedures for your practice",
       "Publish and assign to all staff",
     ],
-    suggestedTemplateCategory: null,
+    suggestedTemplateCategory: "WORKFORCE_SECURITY",
   },
   {
     key: "INCIDENT_RESPONSE",
@@ -96,11 +96,11 @@ export const MINIMUM_REQUIRED_POLICIES: PolicyRequirement[] = [
     description: "Documents how electronic PHI is backed up and can be recovered in case of an emergency.",
     remediationSteps: [
       "Go to Compliance Tracker \u2192 Policies tab",
-      "Create a new policy for Data Backup & Disaster Recovery",
-      "Document backup frequency, storage, and recovery procedures",
+      "Import the Data Backup & Disaster Recovery template or create a new policy",
+      "Customize backup frequency, storage, and recovery procedures",
       "Publish and assign to relevant staff",
     ],
-    suggestedTemplateCategory: null,
+    suggestedTemplateCategory: "DATA_BACKUP_DR",
   },
   {
     key: "BAA_PROCESS",
@@ -111,11 +111,11 @@ export const MINIMUM_REQUIRED_POLICIES: PolicyRequirement[] = [
     description: "Defines how your practice identifies vendors who handle PHI and ensures BAAs are in place.",
     remediationSteps: [
       "Go to Compliance Tracker \u2192 Policies tab",
-      "Create a new policy for BAA management",
-      "Document your vendor review and BAA execution process",
+      "Import the Business Associate (BAA) Process template or create a new policy",
+      "Customize vendor review and BAA execution process",
       "Publish and assign to office administrators",
     ],
-    suggestedTemplateCategory: null,
+    suggestedTemplateCategory: "BAA_PROCESS",
   },
   {
     key: "OSHA_EXPOSURE_CONTROL",
@@ -172,11 +172,11 @@ export const MINIMUM_REQUIRED_POLICIES: PolicyRequirement[] = [
     description: "Documents your practice's OSHA training program, frequency, and recordkeeping requirements.",
     remediationSteps: [
       "Go to Compliance Tracker \u2192 Policies tab",
-      "Create a new policy documenting your OSHA training program",
-      "Include training frequency and recordkeeping procedures",
+      "Import the OSHA Training Policy template or create a new policy",
+      "Customize training frequency and recordkeeping procedures",
       "Publish and assign to all staff",
     ],
-    suggestedTemplateCategory: null,
+    suggestedTemplateCategory: "OSHA_TRAINING",
   },
   {
     key: "EMERGENCY_ACTION_PLAN",
@@ -187,11 +187,11 @@ export const MINIMUM_REQUIRED_POLICIES: PolicyRequirement[] = [
     description: "Documents emergency evacuation procedures, assembly points, and emergency contacts.",
     remediationSteps: [
       "Go to Compliance Tracker \u2192 Policies tab",
-      "Create an Emergency Action Plan for your practice location",
-      "Include evacuation routes, assembly points, and emergency contacts",
+      "Import the Emergency Action Plan template or create a new policy",
+      "Customize evacuation routes, assembly points, and emergency contacts",
       "Publish and assign to all staff",
     ],
-    suggestedTemplateCategory: null,
+    suggestedTemplateCategory: "EMERGENCY_ACTION_PLAN",
   },
 ];
 
