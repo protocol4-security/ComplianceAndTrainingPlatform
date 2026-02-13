@@ -14,7 +14,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Users, UserPlus, Loader2, ChevronRight, Upload, Briefcase, Plus, X, AlertCircle, CheckCircle2 } from "lucide-react";
+import { Users, UserPlus, Loader2, ChevronRight, Upload, Download, Briefcase, Plus, X, AlertCircle, CheckCircle2 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest } from "@/lib/queryClient";
 import { Link } from "wouter";
@@ -324,17 +324,36 @@ export default function StaffPage() {
                   <p className="mb-2 text-sm text-muted-foreground">
                     CSV file with columns: <span className="font-medium">name</span>, <span className="font-medium">email</span>, <span className="font-medium">job function</span> (optional), <span className="font-medium">hire date</span> (optional)
                   </p>
-                  <input
-                    ref={fileInputRef}
-                    type="file"
-                    accept=".csv"
-                    className="hidden"
-                    onChange={handleCsvFile}
-                    data-testid="input-csv-file"
-                  />
-                  <Button variant="outline" onClick={() => fileInputRef.current?.click()} data-testid="button-choose-csv">
-                    Choose CSV File
-                  </Button>
+                  <div className="flex items-center justify-center gap-2 flex-wrap">
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      accept=".csv"
+                      className="hidden"
+                      onChange={handleCsvFile}
+                      data-testid="input-csv-file"
+                    />
+                    <Button variant="outline" onClick={() => fileInputRef.current?.click()} data-testid="button-choose-csv">
+                      Choose CSV File
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      onClick={() => {
+                        const template = "name,email,job function,hire date\nJane Doe,jane@example.com,Hygienist,2025-01-15\nJohn Smith,john@example.com,Assistant,";
+                        const blob = new Blob([template], { type: "text/csv" });
+                        const url = URL.createObjectURL(blob);
+                        const a = document.createElement("a");
+                        a.href = url;
+                        a.download = "staff_upload_template.csv";
+                        a.click();
+                        URL.revokeObjectURL(url);
+                      }}
+                      data-testid="button-download-template"
+                    >
+                      <Download className="mr-2 h-4 w-4" />
+                      Download Template
+                    </Button>
+                  </div>
                 </div>
 
                 {csvErrors.length > 0 && (
