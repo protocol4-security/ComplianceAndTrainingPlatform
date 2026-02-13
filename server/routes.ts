@@ -3803,11 +3803,13 @@ export async function registerRoutes(
       if (!title || !category) {
         return res.status(400).json({ message: "title and category are required" });
       }
+      const matchedReq = MINIMUM_REQUIRED_POLICIES.find(r => r.key === category);
       const doc = await storage.createComplianceDoc({
         orgId: req.session.orgId!,
         title,
         category,
         description: description || null,
+        requirementKey: matchedReq ? matchedReq.key : null,
         status: "DRAFT",
         createdByUserId: req.session.userId!,
       });
