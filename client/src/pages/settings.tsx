@@ -3,7 +3,7 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { changePasswordSchema, closeOrgSchema } from "@shared/schema";
 import { z } from "zod";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -12,13 +12,11 @@ import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "
 import { Separator } from "@/components/ui/separator";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
-import { Switch } from "@/components/ui/switch";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
-import { KeyRound, Loader2, AlertTriangle, XCircle, Shield, Building2 } from "lucide-react";
+import { KeyRound, Loader2, AlertTriangle, XCircle, Shield } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest } from "@/lib/queryClient";
 import { useAuth } from "@/lib/auth";
-import type { Organization } from "@shared/schema";
 
 type ChangePasswordForm = z.infer<typeof changePasswordSchema>;
 
@@ -123,8 +121,6 @@ export default function SettingsPage() {
 
       <TwoFactorSection />
 
-      {(user?.role === "OWNER" || user?.role === "OFFICE_ADMIN") && <OrgSecuritySection />}
-
       {user?.role === "OWNER" && <CloseAccountSection orgName={user.orgName || ""} />}
     </div>
   );
@@ -171,72 +167,6 @@ function TwoFactorSection() {
           {toggle2FAMutation.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
           {user?.twoFactorEnabled ? "Disable 2FA" : "Enable 2FA"}
         </Button>
-      </CardContent>
-    </Card>
-  );
-}
-
-function OrgSecuritySection() {
-  const { toast } = useToast();
-  const queryClient = useQueryClient();
-
-  const { data: orgData } = useQuery<{ org: Organization; staff: any[] }>({ queryKey: ["/api/org"] });
-
-  const updateSecurityMutation = useMutation({
-    mutationFn: async (payload: { require2FA?: boolean; inviteExpiryDays?: number }) => {
-      await apiRequest("PATCH", "/api/org/security", payload);
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/org"] });
-      toast({ title: "Security settings updated" });
-    },
-    onError: (err: any) => {
-      toast({ variant: "destructive", title: "Failed", description: err.message });
-    },
-  });
-
-  return (
-    <Card data-testid="card-org-security">
-      <CardHeader className="flex flex-row items-center gap-2 pb-2">
-        <Building2 className="h-5 w-5 text-muted-foreground" />
-        <div>
-          <h3 className="font-semibold">Organization Security</h3>
-          <p className="text-sm text-muted-foreground">Configure security policies for all staff</p>
-        </div>
-      </CardHeader>
-      <CardContent>
-        <Separator className="mb-4" />
-        <div className="space-y-4 max-w-sm">
-          <div className="flex items-center justify-between gap-4">
-            <div>
-              <p className="text-sm font-medium">Require 2FA for all users</p>
-              <p className="text-xs text-muted-foreground">All staff must enable two-factor authentication</p>
-            </div>
-            <Switch
-              checked={orgData?.org?.require2FA ?? false}
-              onCheckedChange={(checked) => updateSecurityMutation.mutate({ require2FA: checked })}
-              disabled={updateSecurityMutation.isPending}
-              data-testid="switch-require-2fa"
-            />
-          </div>
-          <div className="space-y-2">
-            <label className="text-sm font-medium">Invite Link Expiry Days</label>
-            <p className="text-xs text-muted-foreground">Number of days before invite links expire</p>
-            <Input
-              type="number"
-              min={1}
-              max={90}
-              value={orgData?.org?.inviteExpiryDays ?? 7}
-              onChange={(e) => {
-                const val = parseInt(e.target.value, 10);
-                if (val >= 1 && val <= 90) {
-                  updateSecurityMutation.mutate({ inviteExpiryDays: val });
-                }
-              }}
-              data-testid="input-invite-expiry-days"
-            />
-          </div>
-        </div>
       </CardContent>
     </Card>
   );

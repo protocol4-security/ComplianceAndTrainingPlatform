@@ -8,7 +8,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Separator } from "@/components/ui/separator";
-import { Building2, Loader2, Save, Upload, Trash2, Image } from "lucide-react";
+import { Switch } from "@/components/ui/switch";
+import { Building2, Loader2, Save, Upload, Trash2, Image, Shield } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest } from "@/lib/queryClient";
 import type { Organization, User } from "@shared/schema";
@@ -165,6 +166,7 @@ export default function OrgProfilePage() {
       </Card>
 
       <BrandingSection />
+      <OrgSecuritySection />
     </div>
   );
 }
@@ -358,6 +360,72 @@ function BrandingSection() {
                 </>
               )}
             </div>
+          </div>
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
+function OrgSecuritySection() {
+  const { toast } = useToast();
+  const queryClient = useQueryClient();
+
+  const { data: orgData } = useQuery<{ org: Organization; staff: any[] }>({ queryKey: ["/api/org"] });
+
+  const updateSecurityMutation = useMutation({
+    mutationFn: async (payload: { require2FA?: boolean; inviteExpiryDays?: number }) => {
+      await apiRequest("PATCH", "/api/org/security", payload);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/org"] });
+      toast({ title: "Security settings updated" });
+    },
+    onError: (err: any) => {
+      toast({ variant: "destructive", title: "Failed", description: err.message });
+    },
+  });
+
+  return (
+    <Card data-testid="card-org-security">
+      <CardHeader className="flex flex-row items-center gap-2 pb-2">
+        <Shield className="h-5 w-5 text-muted-foreground" />
+        <div>
+          <h3 className="font-semibold">Organization Security</h3>
+          <p className="text-sm text-muted-foreground">Configure security policies for all staff</p>
+        </div>
+      </CardHeader>
+      <CardContent>
+        <Separator className="mb-4" />
+        <div className="space-y-4 max-w-sm">
+          <div className="flex items-center justify-between gap-4">
+            <div>
+              <p className="text-sm font-medium">Require 2FA for all users</p>
+              <p className="text-xs text-muted-foreground">All staff must enable two-factor authentication</p>
+            </div>
+            <Switch
+              checked={orgData?.org?.require2FA ?? false}
+              onCheckedChange={(checked) => updateSecurityMutation.mutate({ require2FA: checked })}
+              disabled={updateSecurityMutation.isPending}
+              data-testid="switch-require-2fa"
+            />
+          </div>
+          <div className="space-y-2">
+            <label className="text-sm font-medium">Invite Link Expiry Days</label>
+            <p className="text-xs text-muted-foreground">Number of days before invite links expire</p>
+            <Input
+              type="number"
+              min={1}
+              max={90}
+              value={orgData?.org?.inviteExpiryDays ?? 7}
+              onChange={(e) => {
+                const val = parseInt(e.target.value, 10);
+                if (val >= 1 && val <= 90) {
+                  updateSecurityMutation.mutate({ inviteExpiryDays: val });
+                }
+              }}
+              data-testid="input-invite-expiry-days"
+            />
           </div>
         </div>
       </CardContent>
