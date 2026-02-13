@@ -2911,6 +2911,7 @@ export async function registerRoutes(
       }
 
       let policiesText = "";
+      const policyFiles: Array<{ name: string; content: string; buffer?: Buffer }> = [];
       if (sections.includes("policies")) {
         try {
           const compDocs = await storage.getComplianceDocsByOrg(orgId);
@@ -2922,6 +2923,23 @@ export async function registerRoutes(
             policiesData.push(`Status: ${doc.status}`);
             policiesData.push(`Latest Version: ${latestVer ? `v${latestVer.versionNumber}` : "N/A"}`);
             policiesData.push("");
+            const safeTitle = doc.title.replace(/[^a-zA-Z0-9_\- ]/g, "").replace(/\s+/g, "_").substring(0, 60);
+            if (latestVer?.bodyMarkdown) {
+              policyFiles.push({
+                name: `policies/${safeTitle}_v${latestVer.versionNumber}.md`,
+                content: latestVer.bodyMarkdown,
+              });
+            } else if (latestVer?.fileKey && latestVer?.fileName) {
+              try {
+                const { buffer } = await downloadFromObjectStorage(latestVer.fileKey);
+                const ext = latestVer.fileName.substring(latestVer.fileName.lastIndexOf(".")) || ".pdf";
+                policyFiles.push({
+                  name: `policies/${safeTitle}_v${latestVer.versionNumber}${ext}`,
+                  content: buffer.toString("base64"),
+                  buffer,
+                });
+              } catch (e) { /* file may not exist in storage */ }
+            }
           }
           if (policiesData.length > 2) {
             policiesText = policiesData.join("\n");
@@ -3052,7 +3070,11 @@ export async function registerRoutes(
         }
 
         if (policiesText) {
-          archive.append(policiesText, { name: "policies.txt" });
+          archive.append(policiesText, { name: "policies_summary.txt" });
+        }
+
+        for (const pf of policyFiles) {
+          archive.append(pf.buffer || pf.content, { name: pf.name });
         }
 
         if (acknowledgmentCsv) {

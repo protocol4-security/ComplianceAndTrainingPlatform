@@ -709,14 +709,20 @@ export default function ComplianceDocDetailPage() {
               </CardHeader>
               <CardContent className="pt-2">
                 {selectedVersion.bodyMarkdown ? (
-                  <div
-                    className="rounded-md border p-4 text-sm whitespace-pre-wrap font-mono"
-                    data-testid="text-content-preview"
-                  >
-                    {previewMode
-                      ? replaceMergeTags(selectedVersion.bodyMarkdown)
-                      : selectedVersion.bodyMarkdown}
-                  </div>
+                  previewMode ? (
+                    <div
+                      className="rounded-md border p-4 text-sm prose prose-sm dark:prose-invert max-w-none"
+                      data-testid="text-content-preview"
+                      dangerouslySetInnerHTML={{ __html: renderMarkdownToHtml(replaceMergeTags(selectedVersion.bodyMarkdown)) }}
+                    />
+                  ) : (
+                    <div
+                      className="rounded-md border p-4 text-sm whitespace-pre-wrap font-mono"
+                      data-testid="text-content-preview"
+                    >
+                      {selectedVersion.bodyMarkdown}
+                    </div>
+                  )
                 ) : selectedVersion.fileName ? (
                   <div className="flex items-center gap-3" data-testid="text-file-only">
                     <FileText className="h-5 w-5 text-muted-foreground" />
