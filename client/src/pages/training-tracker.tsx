@@ -8,7 +8,7 @@ import { Progress } from "@/components/ui/progress";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { Search, Users, CheckCircle, AlertTriangle, Clock, Award, Eye, Loader2, ChevronDown, ChevronRight, BookOpen } from "lucide-react";
+import { Search, Users, CheckCircle, AlertTriangle, Clock, Award, Eye, Loader2, ChevronDown, ChevronRight, BookOpen, Plus } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest } from "@/lib/queryClient";
 import { useAuth } from "@/lib/auth";
@@ -67,7 +67,12 @@ const statusBadge = (status: string) => {
   }
 };
 
-function TrainingGapsList({ gaps }: { gaps: TrainingGap[] }) {
+function TrainingGapsList({ gaps, onAssignAll, onAssignOne, isPending }: {
+  gaps: TrainingGap[];
+  onAssignAll: (items: { userId: string; moduleId: string }[]) => void;
+  onAssignOne: (userId: string, moduleId: string) => void;
+  isPending: boolean;
+}) {
   const byStaff = new Map<string, TrainingGap[]>();
   for (const g of gaps) {
     if (!byStaff.has(g.userId)) byStaff.set(g.userId, []);
@@ -77,19 +82,33 @@ function TrainingGapsList({ gaps }: { gaps: TrainingGap[] }) {
     <div className="mt-4 space-y-3" data-testid="container-training-gaps-list">
       {Array.from(byStaff.entries()).map(([userId, staffGaps]) => (
         <div key={userId} className="rounded-md border p-3" data-testid={`gap-staff-${userId}`}>
-          <p className="font-medium text-sm mb-2" data-testid={`text-gap-staff-name-${userId}`}>{staffGaps[0].userName}</p>
+          <div className="flex items-center justify-between gap-2 mb-2 flex-wrap">
+            <p className="font-medium text-sm" data-testid={`text-gap-staff-name-${userId}`}>{staffGaps[0].userName}</p>
+            <Button
+              size="sm"
+              variant="default"
+              disabled={isPending}
+              onClick={() => onAssignAll(staffGaps.map(g => ({ userId: g.userId, moduleId: g.moduleId })))}
+              data-testid={`button-assign-all-${userId}`}
+            >
+              {isPending ? <Loader2 className="mr-1 h-3 w-3 animate-spin" /> : <Plus className="mr-1 h-3 w-3" />}
+              Assign All ({staffGaps.length})
+            </Button>
+          </div>
           <div className="flex flex-wrap gap-2">
             {staffGaps.map(g => (
-              <Badge
+              <Button
                 key={g.moduleId}
                 variant="outline"
-                className="text-xs"
-                data-testid={`badge-gap-module-${userId}-${g.moduleId}`}
+                size="sm"
+                disabled={isPending}
+                onClick={() => onAssignOne(g.userId, g.moduleId)}
+                data-testid={`button-assign-module-${userId}-${g.moduleId}`}
               >
-                <BookOpen className="mr-1 h-3 w-3" />
+                <Plus className="mr-1 h-3 w-3" />
                 {g.moduleTitle}
                 <span className="ml-1 text-muted-foreground">({g.track})</span>
-              </Badge>
+              </Button>
             ))}
           </div>
         </div>
@@ -127,6 +146,35 @@ export default function TrainingTrackerPage() {
       toast({ variant: "destructive", title: "Failed to unassign", description: err.message });
       setDeletingId(null);
       setConfirmUnassign(null);
+    },
+  });
+
+  const assignGapMutation = useMutation({
+    mutationFn: async (items: { userId: string; moduleId: string }[]) => {
+      const dueDate = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
+      let assigned = 0;
+      let failed = 0;
+      for (const item of items) {
+        try {
+          await apiRequest("POST", "/api/assignments", { moduleTemplateId: item.moduleId, userIds: [item.userId], dueDate });
+          assigned++;
+        } catch {
+          failed++;
+        }
+      }
+      return { assigned, failed };
+    },
+    onSuccess: (result) => {
+      queryClient.invalidateQueries({ queryKey: ["/api/training/tracker"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/dashboard"] });
+      if (result.failed > 0) {
+        toast({ title: `Assigned ${result.assigned} training${result.assigned !== 1 ? "s" : ""}, ${result.failed} skipped` });
+      } else {
+        toast({ title: `${result.assigned} training${result.assigned !== 1 ? "s" : ""} assigned successfully` });
+      }
+    },
+    onError: (err: any) => {
+      toast({ variant: "destructive", title: "Failed to assign training", description: err.message });
     },
   });
 
@@ -241,7 +289,12 @@ export default function TrainingTrackerPage() {
                 {gapsExpanded ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
               </div>
             </button>
-            {gapsExpanded && <TrainingGapsList gaps={data!.trainingGaps} />}
+            {gapsExpanded && <TrainingGapsList
+              gaps={data!.trainingGaps}
+              isPending={assignGapMutation.isPending}
+              onAssignAll={(items) => assignGapMutation.mutate(items)}
+              onAssignOne={(userId, moduleId) => assignGapMutation.mutate([{ userId, moduleId }])}
+            />}
           </CardContent>
         </Card>
       )}

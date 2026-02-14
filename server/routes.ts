@@ -2187,7 +2187,7 @@ export async function registerRoutes(
 
     const staff = await storage.getUsersByOrg(orgId);
     const org = await storage.getOrganization(orgId);
-    const modules = await storage.getAllModules();
+    const modules = await storage.getPublishedModulesForOrg(orgId);
     const allOrgAssignments = await storage.getAssignmentsByOrg(orgId);
     const relevantAssignments = isAdmin
       ? allOrgAssignments
@@ -2282,7 +2282,9 @@ export async function registerRoutes(
     }
     const assignmentsByUserModule = new Set<string>();
     for (const a of activeAssignments) {
-      assignmentsByUserModule.add(`${a.userId}::${a.moduleTemplateId}`);
+      if (a.status !== "COMPLETED") {
+        assignmentsByUserModule.add(`${a.userId}::${a.moduleTemplateId}`);
+      }
     }
 
     let hipaaGapCount = 0;
