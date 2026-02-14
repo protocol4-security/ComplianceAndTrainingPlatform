@@ -2254,19 +2254,30 @@ export async function registerRoutes(
 
     let hipaaGapCount = 0;
     let oshaGapCount = 0;
+    const staffWithGaps = new Set<string>();
+    const hipaaGapDetails: { staffName: string; moduleName: string }[] = [];
+    const oshaGapDetails: { staffName: string; moduleName: string }[] = [];
     for (const member of activeStaff) {
       for (const mod of hipaaModules) {
         const key = `${member.id}::${mod.id}`;
         if (!certsByUserModule.has(key) && !assignmentsByUserModule.has(key)) {
           hipaaGapCount++;
+          staffWithGaps.add(member.id);
+          hipaaGapDetails.push({ staffName: member.name, moduleName: mod.title });
         }
       }
       for (const mod of oshaModules) {
         const key = `${member.id}::${mod.id}`;
         if (!certsByUserModule.has(key) && !assignmentsByUserModule.has(key)) {
           oshaGapCount++;
+          staffWithGaps.add(member.id);
+          oshaGapDetails.push({ staffName: member.name, moduleName: mod.title });
         }
       }
+    }
+
+    for (const gapUserId of staffWithGaps) {
+      staffFullyCompliantIds.delete(gapUserId);
     }
 
     const hipaaTotal = hipaaAssignments.length + hipaaGapCount;
@@ -2338,6 +2349,7 @@ export async function registerRoutes(
     let completedPolicyAcksCount = 0;
     let overduePolicyAcksCount = 0;
     let policyAckCoveragePercent = 0;
+    const annualReackGaps: { staffName: string; documentTitle: string; documentId: string; latestVersionId: string }[] = [];
 
     try {
       const compDocs = await storage.getComplianceDocsByOrg(orgId);
@@ -2382,6 +2394,48 @@ export async function registerRoutes(
       }).length;
       policyAckCoveragePercent = requiredPolicyAcksCount > 0
         ? Math.round((completedPolicyAcksCount / requiredPolicyAcksCount) * 100) : 0;
+
+      const annualAckDocs = publishedDocs.filter(d => d.requireAnnualAck);
+      if (annualAckDocs.length > 0 && activeStaff.length > 0) {
+        const allAcks = await storage.getDocAcknowledgementsByOrg(orgId);
+        const currentYearAcks = allAcks.filter(a => a.acknowledgedAt >= currentYearStart);
+        const currentYearAckSet = new Set(currentYearAcks.map(a => `${a.userId}::${a.documentVersionId}`));
+        const pendingAssignmentSet = new Set(
+          activeAckAssignments
+            .filter(a => a.status !== "ACKNOWLEDGED")
+            .map(a => `${a.assignedToUserId}::${a.documentVersionId}`)
+        );
+
+        for (const doc of annualAckDocs) {
+          const versions = await storage.getComplianceDocVersionsByDoc(doc.id);
+          const publishedVersions = versions.filter(v => v.status === "PUBLISHED");
+          if (publishedVersions.length === 0) continue;
+          const latestVersion = publishedVersions[0];
+
+          for (const member of activeStaff) {
+            const hasCurrentYearAck = publishedVersions.some(v =>
+              currentYearAckSet.has(`${member.id}::${v.id}`)
+            );
+            const hasPendingAssignment = publishedVersions.some(v =>
+              pendingAssignmentSet.has(`${member.id}::${v.id}`)
+            );
+            if (!hasCurrentYearAck && !hasPendingAssignment) {
+              annualReackGaps.push({
+                staffName: member.name,
+                documentTitle: doc.title,
+                documentId: doc.id,
+                latestVersionId: latestVersion.id,
+              });
+            }
+          }
+        }
+
+        if (annualReackGaps.length > 0) {
+          requiredPolicyAcksCount += annualReackGaps.length;
+          policyAckCoveragePercent = requiredPolicyAcksCount > 0
+            ? Math.round((completedPolicyAcksCount / requiredPolicyAcksCount) * 100) : 0;
+        }
+      }
     } catch {}
 
     let policiesPresentRisk = 0;
@@ -2497,20 +2551,44 @@ export async function registerRoutes(
       });
     }
     if (hipaaCoveragePercent < 100 && hipaaTotal > 0) {
+      let hipaaDesc = `${hipaaCompleted} of ${hipaaTotal} HIPAA training assignments completed.`;
+      if (hipaaGapCount > 0) {
+        const byStaff = new Map<string, string[]>();
+        for (const g of hipaaGapDetails) {
+          if (!byStaff.has(g.staffName)) byStaff.set(g.staffName, []);
+          byStaff.get(g.staffName)!.push(g.moduleName);
+        }
+        const details = Array.from(byStaff.entries()).map(([name, mods]) =>
+          `${name} (${mods.length} module${mods.length !== 1 ? "s" : ""})`
+        ).join(", ");
+        hipaaDesc += ` Missing: ${details}.`;
+      }
       topIssues.push({
         severity: hipaaCoveragePercent < 50 ? "HIGH" : "MEDIUM",
         title: `HIPAA training ${hipaaCoveragePercent}% complete`,
-        description: `${hipaaCompleted} of ${hipaaTotal} HIPAA training assignments completed.${hipaaGapCount > 0 ? ` ${hipaaGapCount} staff-module gap${hipaaGapCount !== 1 ? "s" : ""} detected — assign missing modules.` : ""}`,
+        description: hipaaDesc,
         count: hipaaTotal - hipaaCompleted,
         ctaLabel: "View Training",
         href: "/app/training",
       });
     }
     if (oshaCoveragePercent < 100 && oshaTotal > 0) {
+      let oshaDesc = `${oshaCompleted} of ${oshaTotal} OSHA training assignments completed.`;
+      if (oshaGapCount > 0) {
+        const byStaff = new Map<string, string[]>();
+        for (const g of oshaGapDetails) {
+          if (!byStaff.has(g.staffName)) byStaff.set(g.staffName, []);
+          byStaff.get(g.staffName)!.push(g.moduleName);
+        }
+        const details = Array.from(byStaff.entries()).map(([name, mods]) =>
+          `${name} (${mods.length} module${mods.length !== 1 ? "s" : ""})`
+        ).join(", ");
+        oshaDesc += ` Missing: ${details}.`;
+      }
       topIssues.push({
         severity: oshaCoveragePercent < 50 ? "HIGH" : "MEDIUM",
         title: `OSHA training ${oshaCoveragePercent}% complete`,
-        description: `${oshaCompleted} of ${oshaTotal} OSHA training assignments completed.${oshaGapCount > 0 ? ` ${oshaGapCount} staff-module gap${oshaGapCount !== 1 ? "s" : ""} detected — assign missing modules.` : ""}`,
+        description: oshaDesc,
         count: oshaTotal - oshaCompleted,
         ctaLabel: "View Training",
         href: "/app/training",
@@ -2565,6 +2643,25 @@ export async function registerRoutes(
         href: "/app/compliance?tab=policies",
       });
     }
+    if (annualReackGaps.length > 0) {
+      const byDoc = new Map<string, string[]>();
+      for (const g of annualReackGaps) {
+        if (!byDoc.has(g.documentTitle)) byDoc.set(g.documentTitle, []);
+        byDoc.get(g.documentTitle)!.push(g.staffName);
+      }
+      const uniqueStaff = new Set(annualReackGaps.map(g => g.staffName));
+      const docDetails = Array.from(byDoc.entries()).map(([title, names]) =>
+        `"${title}" (${names.length} staff)`
+      ).join(", ");
+      topIssues.push({
+        severity: annualReackGaps.length >= 10 ? "HIGH" : "MEDIUM",
+        title: `${annualReackGaps.length} missing annual policy re-acknowledgement${annualReackGaps.length !== 1 ? "s" : ""}`,
+        description: `${uniqueStaff.size} staff member${uniqueStaff.size !== 1 ? "s" : ""} need to re-acknowledge policies this year: ${docDetails}.`,
+        count: annualReackGaps.length,
+        ctaLabel: "View Policies",
+        href: "/app/compliance?tab=policies",
+      });
+    }
 
     topIssues.sort((a, b) => {
       const severityOrder = { CRITICAL: 0, HIGH: 1, MEDIUM: 2 };
@@ -2611,6 +2708,9 @@ export async function registerRoutes(
     }
     if (overduePolicyAcksCount > 0) {
       riskFactors.push({ severity: overduePolicyAcksCount >= 5 ? "HIGH" : "MEDIUM", title: `${overduePolicyAcksCount} overdue policy acknowledgments`, count: overduePolicyAcksCount, ctaLabel: "View Policies", href: "/app/compliance?tab=policies" });
+    }
+    if (annualReackGaps.length > 0) {
+      riskFactors.push({ severity: annualReackGaps.length >= 10 ? "HIGH" : "MEDIUM", title: `${annualReackGaps.length} annual policy re-acknowledgement${annualReackGaps.length !== 1 ? "s" : ""} missing`, count: annualReackGaps.length, ctaLabel: "View Policies", href: "/app/compliance?tab=policies" });
     }
 
     riskFactors.sort((a, b) => {
@@ -2722,6 +2822,8 @@ export async function registerRoutes(
       policyAcksRequired: requiredPolicyAcksCount,
       policyAcksCompleted: completedPolicyAcksCount,
       policyAcksOverdue: overduePolicyAcksCount,
+      annualReackGapCount: annualReackGaps.length,
+      annualReackGaps: annualReackGaps.slice(0, 20),
       publishedOfficePoliciesCount,
       missingPolicies: missingPolicyData.missingPolicies,
       riskWeights: RISK_SCORE_WEIGHTS,
