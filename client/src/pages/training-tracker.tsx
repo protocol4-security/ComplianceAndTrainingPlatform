@@ -8,7 +8,7 @@ import { Progress } from "@/components/ui/progress";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { Search, Users, CheckCircle, AlertTriangle, Clock, Award, Eye, Loader2 } from "lucide-react";
+import { Search, Users, CheckCircle, AlertTriangle, Clock, Award, Eye, Loader2, ChevronDown, ChevronRight, BookOpen } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest } from "@/lib/queryClient";
 import { useAuth } from "@/lib/auth";
@@ -40,9 +40,18 @@ interface TrackerUser {
   modules: TrackerModule[];
 }
 
+interface TrainingGap {
+  userId: string;
+  userName: string;
+  moduleId: string;
+  moduleTitle: string;
+  track: string;
+}
+
 interface TrackerData {
   tracker: TrackerUser[];
   totalModules: number;
+  trainingGaps: TrainingGap[];
 }
 
 const statusBadge = (status: string) => {
@@ -58,6 +67,37 @@ const statusBadge = (status: string) => {
   }
 };
 
+function TrainingGapsList({ gaps }: { gaps: TrainingGap[] }) {
+  const byStaff = new Map<string, TrainingGap[]>();
+  for (const g of gaps) {
+    if (!byStaff.has(g.userId)) byStaff.set(g.userId, []);
+    byStaff.get(g.userId)!.push(g);
+  }
+  return (
+    <div className="mt-4 space-y-3" data-testid="container-training-gaps-list">
+      {Array.from(byStaff.entries()).map(([userId, staffGaps]) => (
+        <div key={userId} className="rounded-md border p-3" data-testid={`gap-staff-${userId}`}>
+          <p className="font-medium text-sm mb-2" data-testid={`text-gap-staff-name-${userId}`}>{staffGaps[0].userName}</p>
+          <div className="flex flex-wrap gap-2">
+            {staffGaps.map(g => (
+              <Badge
+                key={g.moduleId}
+                variant="outline"
+                className="text-xs"
+                data-testid={`badge-gap-module-${userId}-${g.moduleId}`}
+              >
+                <BookOpen className="mr-1 h-3 w-3" />
+                {g.moduleTitle}
+                <span className="ml-1 text-muted-foreground">({g.track})</span>
+              </Badge>
+            ))}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export default function TrainingTrackerPage() {
   const [search, setSearch] = useState("");
   const [selectedUser, setSelectedUser] = useState<TrackerUser | null>(null);
@@ -67,6 +107,7 @@ export default function TrainingTrackerPage() {
   const isAdmin = currentUser?.role === "OWNER" || currentUser?.role === "OFFICE_ADMIN" || currentUser?.role === "COMPLIANCE_OFFICER";
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [confirmUnassign, setConfirmUnassign] = useState<{ assignmentId: string; moduleTitle: string } | null>(null);
+  const [gapsExpanded, setGapsExpanded] = useState(true);
 
   const unassignMutation = useMutation({
     mutationFn: async (assignmentId: string) => {
@@ -174,6 +215,36 @@ export default function TrainingTrackerPage() {
           data-testid="input-tracker-search"
         />
       </div>
+
+      {(data?.trainingGaps?.length ?? 0) > 0 && (
+        <Card data-testid="card-training-gaps">
+          <CardContent className="p-4">
+            <button
+              type="button"
+              className="flex w-full items-center justify-between gap-2 cursor-pointer rounded-md p-1 hover-elevate"
+              onClick={() => setGapsExpanded(!gapsExpanded)}
+              data-testid="button-toggle-training-gaps"
+            >
+              <div className="flex items-center gap-2">
+                <AlertTriangle className="h-5 w-5 text-amber-600 dark:text-amber-400" />
+                <div>
+                  <p className="font-semibold" data-testid="text-gaps-title">
+                    {data!.trainingGaps.length} Unassigned Training{data!.trainingGaps.length !== 1 ? "s" : ""}
+                  </p>
+                  <p className="text-sm text-muted-foreground">
+                    Staff members need these modules assigned to maintain compliance
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center gap-2">
+                <Badge variant="secondary" data-testid="badge-gap-count">{data!.trainingGaps.length} gaps</Badge>
+                {gapsExpanded ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
+              </div>
+            </button>
+            {gapsExpanded && <TrainingGapsList gaps={data!.trainingGaps} />}
+          </CardContent>
+        </Card>
+      )}
 
       <Card>
         <CardContent className="p-0">

@@ -1685,6 +1685,26 @@ export async function registerRoutes(
     const modules = await storage.getPublishedModulesForOrg(orgId);
     const certs = await storage.getCertificatesByOrg(orgId);
 
+    const currentYear = new Date().getFullYear();
+    const currentYearStart = new Date(currentYear, 0, 1);
+    const hipaaModules = modules.filter(m => m.track === "HIPAA");
+    const oshaModules = modules.filter(m => m.track === "OSHA");
+
+    const certsByUserModule = new Set<string>();
+    for (const c of certs) {
+      if (c.issuedAt >= currentYearStart) {
+        certsByUserModule.add(`${c.userId}::${c.moduleTemplateId}`);
+      }
+    }
+    const assignmentsByUserModule = new Set<string>();
+    for (const a of assignments) {
+      if (a.status !== "COMPLETED") {
+        assignmentsByUserModule.add(`${a.userId}::${a.moduleTemplateId}`);
+      }
+    }
+
+    const trainingGaps: { userId: string; userName: string; moduleId: string; moduleTitle: string; track: string }[] = [];
+
     const trackerData = activeStaff.map((user) => {
       const userAssignments = assignments.filter((a) => a.userId === user.id);
       const completed = userAssignments.filter((a) => a.status === "COMPLETED").length;
@@ -1694,6 +1714,19 @@ export async function registerRoutes(
       const total = userAssignments.length;
       const completionPercent = total > 0 ? Math.round((completed / total) * 100) : 0;
       const userCerts = certs.filter((c) => c.userId === user.id);
+
+      for (const mod of hipaaModules) {
+        const key = `${user.id}::${mod.id}`;
+        if (!certsByUserModule.has(key) && !assignmentsByUserModule.has(key)) {
+          trainingGaps.push({ userId: user.id, userName: user.name, moduleId: mod.id, moduleTitle: mod.title, track: "HIPAA" });
+        }
+      }
+      for (const mod of oshaModules) {
+        const key = `${user.id}::${mod.id}`;
+        if (!certsByUserModule.has(key) && !assignmentsByUserModule.has(key)) {
+          trainingGaps.push({ userId: user.id, userName: user.name, moduleId: mod.id, moduleTitle: mod.title, track: "OSHA" });
+        }
+      }
 
       const moduleDetails = userAssignments.map((a) => {
         const mod = modules.find((m) => m.id === a.moduleTemplateId);
@@ -1726,7 +1759,7 @@ export async function registerRoutes(
       };
     });
 
-    res.json({ tracker: trackerData, totalModules: modules.length });
+    res.json({ tracker: trackerData, totalModules: modules.length, trainingGaps });
   });
 
   // Assignment routes
@@ -2551,47 +2584,29 @@ export async function registerRoutes(
       });
     }
     if (hipaaCoveragePercent < 100 && hipaaTotal > 0) {
-      let hipaaDesc = `${hipaaCompleted} of ${hipaaTotal} HIPAA training assignments completed.`;
-      if (hipaaGapCount > 0) {
-        const byStaff = new Map<string, string[]>();
-        for (const g of hipaaGapDetails) {
-          if (!byStaff.has(g.staffName)) byStaff.set(g.staffName, []);
-          byStaff.get(g.staffName)!.push(g.moduleName);
-        }
-        const details = Array.from(byStaff.entries()).map(([name, mods]) =>
-          `${name} (${mods.length} module${mods.length !== 1 ? "s" : ""})`
-        ).join(", ");
-        hipaaDesc += ` Missing: ${details}.`;
-      }
+      const uniqueStaffCount = new Set(hipaaGapDetails.map(g => g.staffName)).size;
+      const hipaaDesc = `${hipaaCompleted} of ${hipaaTotal} HIPAA training assignments completed.`
+        + (hipaaGapCount > 0 ? ` ${uniqueStaffCount} staff member${uniqueStaffCount !== 1 ? "s" : ""} need${uniqueStaffCount === 1 ? "s" : ""} modules assigned.` : "");
       topIssues.push({
         severity: hipaaCoveragePercent < 50 ? "HIGH" : "MEDIUM",
         title: `HIPAA training ${hipaaCoveragePercent}% complete`,
         description: hipaaDesc,
         count: hipaaTotal - hipaaCompleted,
         ctaLabel: "View Training",
-        href: "/app/training",
+        href: "/app/tracker",
       });
     }
     if (oshaCoveragePercent < 100 && oshaTotal > 0) {
-      let oshaDesc = `${oshaCompleted} of ${oshaTotal} OSHA training assignments completed.`;
-      if (oshaGapCount > 0) {
-        const byStaff = new Map<string, string[]>();
-        for (const g of oshaGapDetails) {
-          if (!byStaff.has(g.staffName)) byStaff.set(g.staffName, []);
-          byStaff.get(g.staffName)!.push(g.moduleName);
-        }
-        const details = Array.from(byStaff.entries()).map(([name, mods]) =>
-          `${name} (${mods.length} module${mods.length !== 1 ? "s" : ""})`
-        ).join(", ");
-        oshaDesc += ` Missing: ${details}.`;
-      }
+      const uniqueStaffCount = new Set(oshaGapDetails.map(g => g.staffName)).size;
+      const oshaDesc = `${oshaCompleted} of ${oshaTotal} OSHA training assignments completed.`
+        + (oshaGapCount > 0 ? ` ${uniqueStaffCount} staff member${uniqueStaffCount !== 1 ? "s" : ""} need${uniqueStaffCount === 1 ? "s" : ""} modules assigned.` : "");
       topIssues.push({
         severity: oshaCoveragePercent < 50 ? "HIGH" : "MEDIUM",
         title: `OSHA training ${oshaCoveragePercent}% complete`,
         description: oshaDesc,
         count: oshaTotal - oshaCompleted,
         ctaLabel: "View Training",
-        href: "/app/training",
+        href: "/app/tracker",
       });
     }
 
