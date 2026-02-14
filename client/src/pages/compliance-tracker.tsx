@@ -681,6 +681,7 @@ export default function ComplianceTrackerPage() {
         </TabsContent>
 
         <TabsContent value="policies" className="space-y-6 mt-4">
+          <div className={`grid gap-4 ${isAdmin ? "grid-cols-1 lg:grid-cols-2" : "grid-cols-1"}`}>
           <Card data-testid="card-required-policies-checklist">
             <CardHeader className="flex flex-row items-center justify-between gap-2 pb-2">
               <div>
@@ -750,6 +751,9 @@ export default function ComplianceTrackerPage() {
               </div>
             </CardContent>
           </Card>
+
+          {isAdmin && <AcknowledgementTracker />}
+          </div>
 
           <div className="flex items-center justify-between gap-3 flex-wrap">
             <div className="flex items-center gap-3 flex-wrap flex-1">
@@ -870,7 +874,6 @@ export default function ComplianceTrackerPage() {
             </div>
           )}
 
-          {isAdmin && <AcknowledgementTracker />}
         </TabsContent>
 
         {isAdmin && (
