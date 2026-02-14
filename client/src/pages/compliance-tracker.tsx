@@ -52,7 +52,11 @@ import {
   Import,
   XCircle,
   CheckCircle2,
+  Users,
+  ChevronDown,
+  ChevronRight,
 } from "lucide-react";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useAuth } from "@/lib/auth";
 import { useToast } from "@/hooks/use-toast";
 import { queryClient, apiRequest } from "@/lib/queryClient";
@@ -169,6 +173,194 @@ function docStatusBadge(status: string) {
     default:
       return <Badge variant="secondary" data-testid="badge-draft">Draft</Badge>;
   }
+}
+
+interface AckTrackerPendingDoc {
+  assignmentId: string;
+  documentVersionId: string;
+  documentTitle: string;
+  documentCategory: string;
+  versionNumber: number;
+  status: string;
+  dueAt: string | null;
+  isOverdue: boolean;
+}
+
+interface AckTrackerUser {
+  userId: string;
+  userName: string;
+  email: string;
+  role: string;
+  jobFunction: string | null;
+  totalAssigned: number;
+  acknowledgedCount: number;
+  pendingCount: number;
+  overdueCount: number;
+  pendingDocs: AckTrackerPendingDoc[];
+}
+
+interface AckTrackerData {
+  tracker: AckTrackerUser[];
+  summary: {
+    totalStaff: number;
+    staffWithPending: number;
+    totalPending: number;
+    totalOverdue: number;
+  };
+}
+
+function AcknowledgementTracker() {
+  const [expandedUserId, setExpandedUserId] = useState<string | null>(null);
+  const [ackSearch, setAckSearch] = useState("");
+
+  const { data, isLoading } = useQuery<AckTrackerData>({
+    queryKey: ["/api/doc-assignments/ack-tracker"],
+  });
+
+  if (isLoading) {
+    return (
+      <Card data-testid="card-ack-tracker">
+        <CardHeader className="pb-2">
+          <p className="font-semibold">Acknowledgement Tracker</p>
+        </CardHeader>
+        <CardContent>
+          <div className="space-y-3">
+            {[1, 2, 3].map(i => <Skeleton key={i} className="h-12" />)}
+          </div>
+        </CardContent>
+      </Card>
+    );
+  }
+
+  if (!data) return null;
+
+  const filtered = data.tracker.filter(u =>
+    ackSearch === "" ||
+    u.userName.toLowerCase().includes(ackSearch.toLowerCase()) ||
+    u.email.toLowerCase().includes(ackSearch.toLowerCase())
+  );
+
+  return (
+    <Card data-testid="card-ack-tracker">
+      <CardHeader className="flex flex-row items-center justify-between gap-2 pb-2">
+        <div>
+          <p className="font-semibold" data-testid="text-ack-tracker-title">Acknowledgement Tracker</p>
+          <p className="text-sm text-muted-foreground">
+            {data.summary.staffWithPending > 0
+              ? `${data.summary.staffWithPending} staff member${data.summary.staffWithPending !== 1 ? "s" : ""} with pending acknowledgements`
+              : "All staff are up to date on acknowledgements"}
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          {data.summary.totalOverdue > 0 && (
+            <Badge variant="destructive" data-testid="badge-ack-overdue-count">
+              {data.summary.totalOverdue} overdue
+            </Badge>
+          )}
+          <Badge variant={data.summary.staffWithPending === 0 ? "default" : "secondary"} data-testid="badge-ack-pending-count">
+            {data.summary.totalPending} pending
+          </Badge>
+        </div>
+      </CardHeader>
+      <CardContent className="space-y-3">
+        {data.tracker.length > 0 && (
+          <div className="relative max-w-sm">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+            <Input
+              placeholder="Search staff..."
+              value={ackSearch}
+              onChange={(e) => setAckSearch(e.target.value)}
+              className="pl-9"
+              data-testid="input-ack-tracker-search"
+            />
+          </div>
+        )}
+
+        {data.tracker.length === 0 ? (
+          <div className="flex flex-col items-center py-8">
+            <CheckCircle className="h-8 w-8 text-green-600 dark:text-green-400 mb-2" />
+            <p className="text-sm text-muted-foreground">All staff have acknowledged their assigned policies.</p>
+          </div>
+        ) : filtered.length === 0 ? (
+          <p className="text-sm text-muted-foreground py-4 text-center">No staff match your search.</p>
+        ) : (
+          <div className="space-y-1">
+            {filtered.map(member => {
+              const isExpanded = expandedUserId === member.userId;
+              return (
+                <div key={member.userId} data-testid={`ack-tracker-row-${member.userId}`}>
+                  <div
+                    className="flex items-center justify-between gap-2 p-2 rounded-md cursor-pointer hover-elevate"
+                    onClick={() => setExpandedUserId(isExpanded ? null : member.userId)}
+                    data-testid={`button-expand-ack-${member.userId}`}
+                  >
+                    <div className="flex items-center gap-2 min-w-0 flex-1">
+                      {isExpanded ? (
+                        <ChevronDown className="h-4 w-4 shrink-0 text-muted-foreground" />
+                      ) : (
+                        <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />
+                      )}
+                      <div className="min-w-0">
+                        <p className="font-medium text-sm truncate" data-testid={`text-ack-name-${member.userId}`}>
+                          {member.userName}
+                        </p>
+                        <p className="text-xs text-muted-foreground truncate">{member.email}</p>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      {member.overdueCount > 0 && (
+                        <Badge variant="destructive" className="text-xs">
+                          {member.overdueCount} overdue
+                        </Badge>
+                      )}
+                      <Badge variant="secondary" className="text-xs" data-testid={`badge-ack-pending-${member.userId}`}>
+                        {member.pendingCount} pending
+                      </Badge>
+                      <span className="text-xs text-muted-foreground">
+                        {member.acknowledgedCount}/{member.totalAssigned}
+                      </span>
+                    </div>
+                  </div>
+                  {isExpanded && (
+                    <div className="ml-6 mt-1 mb-2" data-testid={`ack-detail-${member.userId}`}>
+                      <Table>
+                        <TableHeader>
+                          <TableRow>
+                            <TableHead>Policy</TableHead>
+                            <TableHead>Version</TableHead>
+                            <TableHead>Status</TableHead>
+                            <TableHead>Due</TableHead>
+                          </TableRow>
+                        </TableHeader>
+                        <TableBody>
+                          {member.pendingDocs.map(doc => (
+                            <TableRow key={doc.assignmentId} data-testid={`ack-doc-row-${doc.assignmentId}`}>
+                              <TableCell className="font-medium text-sm">{doc.documentTitle}</TableCell>
+                              <TableCell><Badge variant="outline" className="text-xs">v{doc.versionNumber}</Badge></TableCell>
+                              <TableCell>
+                                {doc.isOverdue ? (
+                                  <Badge variant="destructive" className="text-xs">Overdue</Badge>
+                                ) : (
+                                  <Badge variant="secondary" className="text-xs">Pending</Badge>
+                                )}
+                              </TableCell>
+                              <TableCell className="text-sm text-muted-foreground">
+                                {doc.dueAt ? new Date(doc.dueAt).toLocaleDateString() : "No deadline"}
+                              </TableCell>
+                            </TableRow>
+                          ))}
+                        </TableBody>
+                      </Table>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  );
 }
 
 const newDocSchema = z.object({
@@ -677,6 +869,8 @@ export default function ComplianceTrackerPage() {
               })}
             </div>
           )}
+
+          {isAdmin && <AcknowledgementTracker />}
         </TabsContent>
 
         {isAdmin && (

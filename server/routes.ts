@@ -2229,15 +2229,50 @@ export async function registerRoutes(
       }
     }
 
-    const hipaaModuleIds = new Set(modules.filter(m => m.track === "HIPAA" && m.status === "PUBLISHED").map(m => m.id));
-    const oshaModuleIds = new Set(modules.filter(m => m.track === "OSHA" && m.status === "PUBLISHED").map(m => m.id));
+    const hipaaModules = modules.filter(m => m.track === "HIPAA" && m.status === "PUBLISHED");
+    const oshaModules = modules.filter(m => m.track === "OSHA" && m.status === "PUBLISHED");
+    const hipaaModuleIds = new Set(hipaaModules.map(m => m.id));
+    const oshaModuleIds = new Set(oshaModules.map(m => m.id));
 
     const hipaaAssignments = activeAssignments.filter(a => hipaaModuleIds.has(a.moduleTemplateId));
     const oshaAssignments = activeAssignments.filter(a => oshaModuleIds.has(a.moduleTemplateId));
     const hipaaCompleted = hipaaAssignments.filter(a => a.status === "COMPLETED").length;
     const oshaCompleted = oshaAssignments.filter(a => a.status === "COMPLETED").length;
-    const hipaaCoveragePercent = hipaaAssignments.length > 0 ? Math.round((hipaaCompleted / hipaaAssignments.length) * 100) : 0;
-    const oshaCoveragePercent = oshaAssignments.length > 0 ? Math.round((oshaCompleted / oshaAssignments.length) * 100) : 0;
+
+    const allCerts = await storage.getCertificatesByOrg(orgId);
+    const currentYearStart = new Date(currentYear, 0, 1);
+    const currentYearCerts = allCerts.filter(c => c.issuedAt >= currentYearStart);
+
+    const certsByUserModule = new Set<string>();
+    for (const cert of currentYearCerts) {
+      certsByUserModule.add(`${cert.userId}::${cert.moduleTemplateId}`);
+    }
+    const assignmentsByUserModule = new Set<string>();
+    for (const a of activeAssignments) {
+      assignmentsByUserModule.add(`${a.userId}::${a.moduleTemplateId}`);
+    }
+
+    let hipaaGapCount = 0;
+    let oshaGapCount = 0;
+    for (const member of activeStaff) {
+      for (const mod of hipaaModules) {
+        const key = `${member.id}::${mod.id}`;
+        if (!certsByUserModule.has(key) && !assignmentsByUserModule.has(key)) {
+          hipaaGapCount++;
+        }
+      }
+      for (const mod of oshaModules) {
+        const key = `${member.id}::${mod.id}`;
+        if (!certsByUserModule.has(key) && !assignmentsByUserModule.has(key)) {
+          oshaGapCount++;
+        }
+      }
+    }
+
+    const hipaaTotal = hipaaAssignments.length + hipaaGapCount;
+    const oshaTotal = oshaAssignments.length + oshaGapCount;
+    const hipaaCoveragePercent = hipaaTotal > 0 ? Math.round((hipaaCompleted / hipaaTotal) * 100) : 0;
+    const oshaCoveragePercent = oshaTotal > 0 ? Math.round((oshaCompleted / oshaTotal) * 100) : 0;
 
     let taskInstances: any[] = [];
     let taskTemplates: any[] = [];
@@ -2269,8 +2304,11 @@ export async function registerRoutes(
     } catch {}
 
     let trainingRisk = 0;
-    const practiceCompletion = total > 0 ? completionPercentage : 0;
-    if (total === 0 || practiceCompletion === 0) {
+    const totalGaps = hipaaGapCount + oshaGapCount;
+    const adjustedTotal = total + totalGaps;
+    const adjustedCompleted = completed.length;
+    const practiceCompletion = adjustedTotal > 0 ? Math.round((adjustedCompleted / adjustedTotal) * 100) : 0;
+    if (adjustedTotal === 0 || practiceCompletion === 0) {
       trainingRisk = 90;
     } else if (practiceCompletion < 70) {
       trainingRisk = 60 + Math.round((70 - practiceCompletion) * 0.4);
@@ -2424,8 +2462,8 @@ export async function registerRoutes(
         title: `${staffNoTrainingIds.size} staff without training`,
         description: "These team members have no training assigned and would appear as compliance gaps.",
         count: staffNoTrainingIds.size,
-        ctaLabel: "Assign Training",
-        href: "/app/staff",
+        ctaLabel: "View Tracker",
+        href: "/app/tracker",
       });
     }
     if (staffBehindIds.size > 0) {
@@ -2458,22 +2496,22 @@ export async function registerRoutes(
         href: "/app/org",
       });
     }
-    if (hipaaCoveragePercent < 100 && hipaaAssignments.length > 0) {
+    if (hipaaCoveragePercent < 100 && hipaaTotal > 0) {
       topIssues.push({
         severity: hipaaCoveragePercent < 50 ? "HIGH" : "MEDIUM",
         title: `HIPAA training ${hipaaCoveragePercent}% complete`,
-        description: `${hipaaCompleted} of ${hipaaAssignments.length} HIPAA training assignments completed.`,
-        count: hipaaAssignments.length - hipaaCompleted,
+        description: `${hipaaCompleted} of ${hipaaTotal} HIPAA training assignments completed.${hipaaGapCount > 0 ? ` ${hipaaGapCount} staff-module gap${hipaaGapCount !== 1 ? "s" : ""} detected — assign missing modules.` : ""}`,
+        count: hipaaTotal - hipaaCompleted,
         ctaLabel: "View Training",
         href: "/app/training",
       });
     }
-    if (oshaCoveragePercent < 100 && oshaAssignments.length > 0) {
+    if (oshaCoveragePercent < 100 && oshaTotal > 0) {
       topIssues.push({
         severity: oshaCoveragePercent < 50 ? "HIGH" : "MEDIUM",
         title: `OSHA training ${oshaCoveragePercent}% complete`,
-        description: `${oshaCompleted} of ${oshaAssignments.length} OSHA training assignments completed.`,
-        count: oshaAssignments.length - oshaCompleted,
+        description: `${oshaCompleted} of ${oshaTotal} OSHA training assignments completed.${oshaGapCount > 0 ? ` ${oshaGapCount} staff-module gap${oshaGapCount !== 1 ? "s" : ""} detected — assign missing modules.` : ""}`,
+        count: oshaTotal - oshaCompleted,
         ctaLabel: "View Training",
         href: "/app/training",
       });
@@ -2553,7 +2591,7 @@ export async function registerRoutes(
       riskFactors.push({ severity: "HIGH", title: `${overdueTaskCount} overdue compliance task${overdueTaskCount > 1 ? "s" : ""}`, count: overdueTaskCount, ctaLabel: "Review Tasks", href: "/app/tasks" });
     }
     if (staffNoTrainingIds.size > 0) {
-      riskFactors.push({ severity: staffNoTrainingIds.size >= 3 ? "HIGH" : "MEDIUM", title: `${staffNoTrainingIds.size} staff without any training assigned`, count: staffNoTrainingIds.size, ctaLabel: "Review Staff", href: "/app/staff" });
+      riskFactors.push({ severity: staffNoTrainingIds.size >= 3 ? "HIGH" : "MEDIUM", title: `${staffNoTrainingIds.size} staff without any training assigned`, count: staffNoTrainingIds.size, ctaLabel: "View Tracker", href: "/app/tracker" });
     }
     if (staffBehindIds.size > 0) {
       riskFactors.push({ severity: "MEDIUM", title: `${staffBehindIds.size} staff below 70% training completion`, count: staffBehindIds.size, ctaLabel: "View Tracker", href: "/app/tracker" });
@@ -2661,11 +2699,13 @@ export async function registerRoutes(
       staffNoTrainingCount: staffNoTrainingIds.size,
       staffBehindCount: staffBehindIds.size,
       hipaaCoveragePercent,
-      hipaaTotal: hipaaAssignments.length,
-      hipaaCompleted: hipaaCompleted,
+      hipaaTotal,
+      hipaaCompleted,
+      hipaaGapCount,
       oshaCoveragePercent,
-      oshaTotal: oshaAssignments.length,
-      oshaCompleted: oshaCompleted,
+      oshaTotal,
+      oshaCompleted,
+      oshaGapCount,
       overdueAssignmentsCount: overdue.length,
       overdueTaskCount,
       incompleteComplianceTasksCount: incompleteTaskCount,
@@ -4235,6 +4275,80 @@ export async function registerRoutes(
         return { ...a, assignedToName: user?.name || user?.email || a.assignedToUserId };
       }));
       res.json(enriched);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.get("/api/doc-assignments/ack-tracker", requireRole("OWNER", "OFFICE_ADMIN", "COMPLIANCE_OFFICER"), checkOrgStatus, async (req, res) => {
+    try {
+      const orgId = req.session.orgId!;
+      const staff = await storage.getUsersByOrg(orgId);
+      const activeStaff = staff.filter(s => s.isActive);
+      const allAssignments = await storage.getDocAckAssignmentsByOrg(orgId);
+      const docs = await storage.getComplianceDocsByOrg(orgId);
+      const docMap = new Map(docs.map(d => [d.id, d]));
+
+      const allVersions: any[] = [];
+      for (const doc of docs) {
+        const versions = await storage.getComplianceDocVersionsByDoc(doc.id);
+        for (const v of versions) {
+          allVersions.push({ ...v, documentTitle: doc.title, documentCategory: doc.category });
+        }
+      }
+      const versionMap = new Map(allVersions.map(v => [v.id, v]));
+
+      const now = new Date();
+      const tracker = activeStaff.map(member => {
+        const userAssignments = allAssignments.filter(a => a.assignedToUserId === member.id);
+        const pending = userAssignments.filter(a => a.status !== "ACKNOWLEDGED");
+        const overdue = pending.filter(a => a.dueAt && new Date(a.dueAt) < now);
+        const acknowledged = userAssignments.filter(a => a.status === "ACKNOWLEDGED");
+
+        const pendingDocs = pending.map(a => {
+          const version = versionMap.get(a.documentVersionId);
+          return {
+            assignmentId: a.id,
+            documentVersionId: a.documentVersionId,
+            documentTitle: version?.documentTitle || "Unknown",
+            documentCategory: version?.documentCategory || "",
+            versionNumber: version?.versionNumber ?? 0,
+            status: a.status,
+            dueAt: a.dueAt ? (a.dueAt as Date).toISOString() : null,
+            isOverdue: !!(a.dueAt && new Date(a.dueAt) < now),
+          };
+        });
+
+        return {
+          userId: member.id,
+          userName: `${member.firstName || ""} ${member.lastName || ""}`.trim() || member.email,
+          email: member.email,
+          role: member.role,
+          jobFunction: member.jobFunction || null,
+          totalAssigned: userAssignments.length,
+          acknowledgedCount: acknowledged.length,
+          pendingCount: pending.length,
+          overdueCount: overdue.length,
+          pendingDocs,
+        };
+      });
+
+      const staffWithPending = tracker.filter(t => t.pendingCount > 0);
+      staffWithPending.sort((a, b) => b.overdueCount - a.overdueCount || b.pendingCount - a.pendingCount);
+
+      const totalPending = staffWithPending.reduce((sum, t) => sum + t.pendingCount, 0);
+      const totalOverdue = staffWithPending.reduce((sum, t) => sum + t.overdueCount, 0);
+
+      res.json({
+        tracker: staffWithPending,
+        allStaff: tracker,
+        summary: {
+          totalStaff: activeStaff.length,
+          staffWithPending: staffWithPending.length,
+          totalPending,
+          totalOverdue,
+        },
+      });
     } catch (err: any) {
       res.status(500).json({ message: err.message });
     }

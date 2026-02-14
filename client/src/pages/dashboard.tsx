@@ -65,9 +65,11 @@ interface AdminDashboard {
   hipaaCoveragePercent: number;
   hipaaTotal: number;
   hipaaCompleted: number;
+  hipaaGapCount: number;
   oshaCoveragePercent: number;
   oshaTotal: number;
   oshaCompleted: number;
+  oshaGapCount: number;
   overdueAssignmentsCount: number;
   overdueTaskCount: number;
   incompleteComplianceTasksCount: number;
@@ -286,7 +288,7 @@ function AdminDashboardView({ data, userName }: { data: AdminDashboard; userName
                     ? "All HIPAA training assignments are complete."
                     : data.hipaaTotal === 0
                     ? "No HIPAA training has been assigned yet. Go to the Training page and assign HIPAA modules to your staff."
-                    : `${data.hipaaTotal - data.hipaaCompleted} of ${data.hipaaTotal} HIPAA training assignment${data.hipaaTotal !== 1 ? "s" : ""} remain incomplete. Have staff complete their HIPAA modules to reach 100%.`
+                    : `${data.hipaaTotal - data.hipaaCompleted} of ${data.hipaaTotal} HIPAA training assignment${data.hipaaTotal !== 1 ? "s" : ""} remain incomplete.${data.hipaaGapCount > 0 ? ` ${data.hipaaGapCount} unassigned gap${data.hipaaGapCount !== 1 ? "s" : ""} detected.` : ""} Have staff complete their HIPAA modules to reach 100%.`
                   }</p>
                 </TooltipContent>
               </Tooltip>
@@ -305,7 +307,7 @@ function AdminDashboardView({ data, userName }: { data: AdminDashboard; userName
                     ? "All OSHA training assignments are complete."
                     : data.oshaTotal === 0
                     ? "No OSHA training has been assigned yet. Go to the Training page and assign OSHA modules to your staff."
-                    : `${data.oshaTotal - data.oshaCompleted} of ${data.oshaTotal} OSHA training assignment${data.oshaTotal !== 1 ? "s" : ""} remain incomplete. Have staff complete their OSHA modules to reach 100%.`
+                    : `${data.oshaTotal - data.oshaCompleted} of ${data.oshaTotal} OSHA training assignment${data.oshaTotal !== 1 ? "s" : ""} remain incomplete.${data.oshaGapCount > 0 ? ` ${data.oshaGapCount} unassigned gap${data.oshaGapCount !== 1 ? "s" : ""} detected.` : ""} Have staff complete their OSHA modules to reach 100%.`
                   }</p>
                 </TooltipContent>
               </Tooltip>

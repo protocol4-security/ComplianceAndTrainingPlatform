@@ -172,6 +172,8 @@ export default function StaffDetailPage() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/staff", staffId, "detail"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/training/tracker"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/dashboard"] });
       setAssignModuleOpen(false);
       setSelectedModuleId("");
       setAssignDueDate("");
@@ -189,6 +191,8 @@ export default function StaffDetailPage() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/staff", staffId, "detail"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/training/tracker"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/dashboard"] });
       toast({ title: "Training unassigned" });
       setDeletingAssignmentId(null);
       setConfirmUnassign(null);
@@ -260,6 +264,7 @@ export default function StaffDetailPage() {
       queryClient.invalidateQueries({ queryKey: ["/api/staff", staffId, "detail"] });
       queryClient.invalidateQueries({ queryKey: ["/api/staff"] });
       queryClient.invalidateQueries({ queryKey: ["/api/dashboard"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/training/tracker"] });
       queryClient.invalidateQueries({ queryKey: ["/api/compliance-docs"] });
       toast({ title: "Staff member deactivated" });
     },
@@ -273,6 +278,7 @@ export default function StaffDetailPage() {
       queryClient.invalidateQueries({ queryKey: ["/api/staff", staffId, "detail"] });
       queryClient.invalidateQueries({ queryKey: ["/api/staff"] });
       queryClient.invalidateQueries({ queryKey: ["/api/dashboard"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/training/tracker"] });
       queryClient.invalidateQueries({ queryKey: ["/api/compliance-docs"] });
       toast({ title: "Staff member reactivated" });
     },
